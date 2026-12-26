@@ -1,7 +1,24 @@
+import {
+  collection,
+  deleteDoc,
+  deleteField,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  updateDoc,
+  serverTimestamp,
+  Timestamp,
+} from 'firebase/firestore';
+import { db, OperationType, handleFirestoreError } from '../firebase';
 import { Booking, EventItem } from '../types';
 import { buildBookingQRPayload } from '../components/RealQRCode';
 import { AREA_OPTIONS } from '../data/areas';
 
+const BOOKINGS_COLLECTION = 'bookings';
 const VALID_CODE_REGEX = /^[0-9]{4}$/;
 const VALID_AREAS = new Set(AREA_OPTIONS.map((a) => a.value));
 
@@ -9,18 +26,18 @@ export function isValidBookingCode(code: string): boolean {
   return VALID_CODE_REGEX.test(code);
 }
 
-interface BackendBooking {
+interface FirestoreBookingDoc {
   bookingId: string;
-  eventId?: string;
-  eventTitle?: string;
-  eventTitleEn?: string;
-  date?: string;
-  time?: string;
-  venue?: string;
-  venueEn?: string;
+  eventId: string;
+  eventTitle: string;
+  eventTitleEn: string;
+  date: string;
+  time: string;
+  venue: string;
+  venueEn: string;
   fullName: string;
   phone: string;
-  secondaryPhone?: string;
+  secondaryPhone: string;
   gender: 'male' | 'female';
   isDeacon: boolean;
   area: string;
@@ -28,30 +45,22 @@ interface BackendBooking {
   age: string;
   statusType: 'student' | 'graduate';
   status: 'confirmed' | 'cancelled';
-  checkedIn: boolean;
-  checkedInAt?: string | Date;
-  createdAt?: string | Date;
+  createdAt?: Timestamp | Date | string;
+  updatedAt?: Timestamp | Date | string;
+  checkedIn?: boolean;
+  checkedInAt?: Timestamp | Date | string;
 }
 
-function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Booking {
-  let bookedAtIso = new Date().toISOString();
-  if (data.createdAt) {
-    const d = new Date(data.createdAt);
-    if (!Number.isNaN(d.getTime())) {
-      bookedAtIso = d.toISOString();
-    }
-  }
+function timestampToIso(ts: Timestamp | Date | string | undefined): string {
+  if (!ts) return new Date().toISOString();
+  if (ts instanceof Timestamp) return ts.toDate().toISOString();
+  if (ts instanceof Date) return ts.toISOString();
+  return ts;
+}
 
-  let checkedInAtIso: string | undefined = undefined;
-  if (data.checkedInAt) {
-    const d = new Date(data.checkedInAt);
-    if (!Number.isNaN(d.getTime())) {
-      checkedInAtIso = d.toISOString();
-    }
-  }
-
+function mapDocToBooking(data: FirestoreBookingDoc, fallbackEvent: EventItem): Booking {
   const booking: Booking = {
-    bookingId: data.bookingId || '0000',
+    bookingId: data.bookingId,
     eventId: data.eventId || fallbackEvent.id,
     eventTitle: data.eventTitle || fallbackEvent.title,
     eventTitleEn: data.eventTitleEn || fallbackEvent.titleEn,
@@ -68,17 +77,17 @@ function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Bo
     tierNameAr: 'دخول مجاني عام',
     tierNameEn: 'Free General Entry',
     attendee: {
-      fullName: data.fullName || '',
+      fullName: data.fullName,
       email: 'guest@raphael-church.local',
-      phone: data.phone || '',
+      phone: data.phone,
       secondaryPhone: data.secondaryPhone || undefined,
       nationalId: '',
-      gender: data.gender === 'female' ? 'female' : 'male',
+      gender: data.gender,
       isDeacon: data.gender === 'male' ? Boolean(data.isDeacon) : false,
-      address: data.address || '',
-      area: data.area || '',
-      age: data.age || '20',
-      statusType: data.statusType === 'graduate' ? 'graduate' : 'student',
+      address: data.address,
+      area: data.area,
+      age: data.age,
+      statusType: data.statusType,
     },
     addOns: [],
     subtotal: 0,
@@ -86,14 +95,26 @@ function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Bo
     totalAmount: 0,
     currency: fallbackEvent.currency,
     paymentMethod: 'free',
-    bookedAt: bookedAtIso,
-    status: data.status === 'cancelled' ? 'cancelled' : 'confirmed',
+    bookedAt: timestampToIso(data.createdAt),
+    status: data.status,
     qrCodeValue: '',
     checkedIn: Boolean(data.checkedIn),
-    checkedInAt: checkedInAtIso,
+    checkedInAt: data.checkedInAt ? timestampToIso(data.checkedInAt) : undefined,
   };
   booking.qrCodeValue = buildBookingQRPayload(booking);
   return booking;
+}
+
+function sanitizeArea(raw: string | undefined): string {
+  if (raw && VALID_AREAS.has(raw)) return raw;
+  return AREA_OPTIONS[0].value;
+}
+
+function sanitizeAge(raw: string | undefined): string {
+  const digits = (raw || '').replace(/\D/g, '').slice(0, 2);
+  const num = Number(digits);
+  if (Number.isFinite(num) && num >= 10 && num <= 99) return String(num);
+  return '20';
 }
 
 export async function createBookingInDb(
@@ -110,22 +131,94 @@ export async function createBookingInDb(
     statusType: 'student' | 'graduate';
   }
 ): Promise<Booking> {
-  const res = await fetch('/api/bookings', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      eventId: event.id,
-      ...input,
-    }),
-  });
+  const sanitizedFullName = input.fullName.trim().slice(0, 120);
+  const sanitizedPhone = input.phone.trim().slice(0, 25);
+  const sanitizedSecondaryPhone = (input.secondaryPhone || '').trim().slice(0, 25);
+  const sanitizedAddress = input.address.trim().slice(0, 240);
+  const sanitizedArea = sanitizeArea(input.area);
+  const sanitizedAge = sanitizeAge(input.age);
+  const sanitizedIsDeacon = input.gender === 'male' ? Boolean(input.isDeacon) : false;
 
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error || 'Failed to create booking');
+  let allocatedCode: string | null = null;
+  let lastError: unknown = null;
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const candidate = String(Math.floor(1000 + Math.random() * 9000));
+    const path = `${BOOKINGS_COLLECTION}/${candidate}`;
+    const docRef = doc(db, BOOKINGS_COLLECTION, candidate);
+
+    try {
+      const won = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(docRef);
+        if (snap.exists()) return false;
+
+        tx.set(docRef, {
+          bookingId: candidate,
+          eventId: event.id.slice(0, 64),
+          eventTitle: event.title.slice(0, 160),
+          eventTitleEn: event.titleEn.slice(0, 160),
+          date: event.date.slice(0, 80),
+          time: event.time.slice(0, 80),
+          venue: event.venue.slice(0, 160),
+          venueEn: event.venueEn.slice(0, 160),
+          fullName: sanitizedFullName,
+          phone: sanitizedPhone,
+          secondaryPhone: sanitizedSecondaryPhone,
+          gender: input.gender,
+          isDeacon: sanitizedIsDeacon,
+          area: sanitizedArea,
+          address: sanitizedAddress,
+          age: sanitizedAge,
+          statusType: input.statusType,
+          status: 'confirmed',
+          checkedIn: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        return true;
+      });
+
+      if (won) {
+        allocatedCode = candidate;
+        break;
+      }
+    } catch (error) {
+      lastError = error;
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
   }
 
-  const data = await res.json();
-  return mapBackendToBooking(data.booking, event);
+  if (!allocatedCode) {
+    handleFirestoreError(
+      lastError || new Error('Could not allocate a unique 4-digit booking code'),
+      OperationType.CREATE,
+      BOOKINGS_COLLECTION
+    );
+  }
+
+  return mapDocToBooking(
+    {
+      bookingId: allocatedCode,
+      eventId: event.id,
+      eventTitle: event.title,
+      eventTitleEn: event.titleEn,
+      date: event.date,
+      time: event.time,
+      venue: event.venue,
+      venueEn: event.venueEn,
+      fullName: sanitizedFullName,
+      phone: sanitizedPhone,
+      secondaryPhone: sanitizedSecondaryPhone,
+      gender: input.gender,
+      isDeacon: sanitizedIsDeacon,
+      area: sanitizedArea,
+      address: sanitizedAddress,
+      age: sanitizedAge,
+      statusType: input.statusType,
+      status: 'confirmed',
+    },
+    event
+  );
 }
 
 export async function getBookingByCode(
@@ -135,13 +228,13 @@ export async function getBookingByCode(
   const cleaned = code.trim();
   if (!isValidBookingCode(cleaned)) return null;
 
+  const path = `${BOOKINGS_COLLECTION}/${cleaned}`;
   try {
-    const res = await fetch(`/api/bookings/${cleaned}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    return mapBackendToBooking(data.booking, fallbackEvent);
-  } catch {
-    return null;
+    const snap = await getDoc(doc(db, BOOKINGS_COLLECTION, cleaned));
+    if (!snap.exists()) return null;
+    return mapDocToBooking(snap.data() as FirestoreBookingDoc, fallbackEvent);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
   }
 }
 
@@ -149,53 +242,69 @@ export async function updateBookingInDb(updated: Booking): Promise<void> {
   if (!isValidBookingCode(updated.bookingId)) {
     throw new Error('Invalid 4-digit booking code');
   }
-  const res = await fetch(`/api/bookings/${updated.bookingId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fullName: updated.attendee.fullName,
-      phone: updated.attendee.phone,
-      secondaryPhone: updated.attendee.secondaryPhone,
-      gender: updated.attendee.gender,
-      isDeacon: updated.attendee.isDeacon,
-      area: updated.attendee.area,
-      address: updated.attendee.address,
-      age: updated.attendee.age,
-      statusType: updated.attendee.statusType,
-    }),
-  });
+  const path = `${BOOKINGS_COLLECTION}/${updated.bookingId}`;
+  const gender = updated.attendee.gender === 'female' ? 'female' : 'male';
+  const isDeacon = gender === 'male' ? Boolean(updated.attendee.isDeacon) : false;
 
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error || 'Failed to update booking');
+  try {
+    await updateDoc(doc(db, BOOKINGS_COLLECTION, updated.bookingId), {
+      fullName: updated.attendee.fullName.trim().slice(0, 120),
+      phone: updated.attendee.phone.trim().slice(0, 25),
+      secondaryPhone: (updated.attendee.secondaryPhone || '').trim().slice(0, 25),
+      gender,
+      isDeacon,
+      area: sanitizeArea(updated.attendee.area),
+      address: (updated.attendee.address || 'غير محدد').trim().slice(0, 240),
+      age: sanitizeAge(updated.attendee.age),
+      statusType: updated.attendee.statusType === 'graduate' ? 'graduate' : 'student',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
 export async function cancelBookingInDb(bookingId: string): Promise<void> {
   if (!isValidBookingCode(bookingId)) return;
-  await fetch(`/api/bookings/${bookingId}/cancel`, { method: 'POST' });
+  const path = `${BOOKINGS_COLLECTION}/${bookingId}`;
+  try {
+    await updateDoc(doc(db, BOOKINGS_COLLECTION, bookingId), {
+      status: 'cancelled',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
 }
 
 export async function listAllBookingsForAdmin(
   fallbackEvent: EventItem,
   maxCount = 1000
 ): Promise<Booking[]> {
-  const res = await fetch('/api/admin/bookings');
-  if (!res.ok) {
-    throw new Error('Failed to load bookings');
+  try {
+    const q = query(
+      collection(db, BOOKINGS_COLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(maxCount)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) =>
+      mapDocToBooking(d.data() as FirestoreBookingDoc, fallbackEvent)
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, BOOKINGS_COLLECTION);
   }
-  const data = await res.json();
-  const rawList: BackendBooking[] = data.bookings || [];
-  return rawList.slice(0, maxCount).map((b) => mapBackendToBooking(b, fallbackEvent));
 }
 
 export async function deleteBookingInDb(bookingId: string): Promise<void> {
   if (!isValidBookingCode(bookingId)) {
     throw new Error('Invalid 4-digit booking code');
   }
-  const res = await fetch(`/api/bookings/${bookingId}`, { method: 'DELETE' });
-  if (!res.ok) {
-    throw new Error('Failed to delete booking');
+  const path = `${BOOKINGS_COLLECTION}/${bookingId}`;
+  try {
+    await deleteDoc(doc(db, BOOKINGS_COLLECTION, bookingId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -206,13 +315,15 @@ export async function setBookingCheckInInDb(
   if (!isValidBookingCode(bookingId)) {
     throw new Error('Invalid 4-digit booking code');
   }
-  const res = await fetch(`/api/bookings/${bookingId}/checkin`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ checkedIn }),
-  });
-  if (!res.ok) {
-    throw new Error('Failed to update check-in status');
+  const path = `${BOOKINGS_COLLECTION}/${bookingId}`;
+  try {
+    await updateDoc(doc(db, BOOKINGS_COLLECTION, bookingId), {
+      checkedIn,
+      checkedInAt: checkedIn ? serverTimestamp() : deleteField(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
