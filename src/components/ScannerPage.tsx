@@ -553,15 +553,15 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
                 </span>
 
                 {scannedResult.justCheckedIn ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 text-white font-black text-xs">
-                    <CheckCircle2 className="w-4 h-4" />
-                    {isAr ? 'تم تسجيل الحضور تلقائياً ✓' : 'Checked In Automatically'}
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 text-white font-black text-sm shadow-sm">
+                    <CheckCircle2 className="w-5 h-5" />
+                    {isAr ? 'تم تسجيل حضوره ✓' : 'Checked In ✓'}
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 text-black font-black text-xs">
-                    <UserCheck className="w-4 h-4" />
+                  <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 text-black font-black text-sm">
+                    <UserCheck className="w-5 h-5" />
                     {isAr
-                      ? `حضر مسبقاً (${formatTime(scannedResult.booking?.checkedInAt, isAr)})`
+                      ? `تم تسجيل حضوره مسبقاً (${formatTime(scannedResult.booking?.checkedInAt, isAr)})`
                       : 'Already Checked In'}
                   </span>
                 )}

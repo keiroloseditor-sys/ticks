@@ -83,6 +83,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   // Separate search queries for Registrations tab and Event Day tab
   const [listSearchQuery, setListSearchQuery] = useState('');
   const [eventDaySearchQuery, setEventDaySearchQuery] = useState('');
+  const [eventDaySubmittedQuery, setEventDaySubmittedQuery] = useState('');
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyCode, setBusyCode] = useState<string | null>(null);
@@ -370,37 +371,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     );
   }, [bookings, listSearchQuery]);
 
+  const eventDaySearchResults = useMemo(() => {
+    const raw = toEnglishDigits(eventDaySubmittedQuery || eventDaySearchQuery).trim().toLowerCase();
+    if (!raw) return [];
+    return bookings.filter(
+      (b) =>
+        b.bookingId.includes(raw) ||
+        b.attendee.fullName.toLowerCase().includes(raw) ||
+        b.attendee.phone.toLowerCase().includes(raw)
+    );
+  }, [bookings, eventDaySubmittedQuery, eventDaySearchQuery]);
+
   const checkedInList = useMemo(() => {
-    const raw = toEnglishDigits(eventDaySearchQuery).trim().toLowerCase();
     return bookings
-      .filter((b) => {
-        if (!b.checkedIn) return false;
-        if (!raw) return true;
-        return (
-          b.bookingId.includes(raw) ||
-          b.attendee.fullName.toLowerCase().includes(raw) ||
-          b.attendee.phone.toLowerCase().includes(raw)
-        );
-      })
+      .filter((b) => b.checkedIn)
       .sort((a, b) => {
         const ta = a.checkedInAt ? new Date(a.checkedInAt).getTime() : 0;
         const tb = b.checkedInAt ? new Date(b.checkedInAt).getTime() : 0;
         return tb - ta;
       });
-  }, [bookings, eventDaySearchQuery]);
+  }, [bookings]);
 
   const notCheckedInList = useMemo(() => {
-    const raw = toEnglishDigits(eventDaySearchQuery).trim().toLowerCase();
-    return bookings.filter((b) => {
-      if (b.checkedIn || b.status === 'cancelled') return false;
-      if (!raw) return true;
-      return (
-        b.bookingId.includes(raw) ||
-        b.attendee.fullName.toLowerCase().includes(raw) ||
-        b.attendee.phone.toLowerCase().includes(raw)
-      );
-    });
-  }, [bookings, eventDaySearchQuery]);
+    return bookings.filter((b) => !b.checkedIn && b.status !== 'cancelled');
+  }, [bookings]);
 
   // Auth Gate Screen
   if (!isAdminAuthenticated) {
@@ -916,41 +910,144 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               </div>
             </div>
 
-            {/* In-Page Search Bar by Name or Code for Direct Check-In */}
-            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex items-center gap-3 shadow-[4px_4px_0px_#111113]">
-              <div className="relative flex-1">
-                <Search className="w-5 h-5 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                <input
-                  type="text"
-                  value={eventDaySearchQuery}
-                  onChange={(e) => setEventDaySearchQuery(e.target.value)}
-                  placeholder={
-                    isAr
-                      ? 'ابحث هنا بالاسم أو الكود (4 أرقام) لتسجيل الحضور مباشرة...'
-                      : 'Search by name or 4-digit code to check in...'
-                  }
-                  className="w-full ps-11 pe-10 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm sm:text-base font-black text-[#111113]"
-                />
-                {eventDaySearchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setEventDaySearchQuery('')}
-                    className="absolute top-1/2 -translate-y-1/2 end-3 p-1 rounded-lg hover:bg-black/10 text-[#111113]/60 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void fetchAllBookings()}
-                disabled={loadingList}
-                className="p-3.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-                title={isAr ? 'تحديث البيانات' : 'Refresh'}
+            {/* In-Page Search Bar by Name or Code + Explicit Search Button for Direct Check-In */}
+            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 space-y-4 shadow-[4px_4px_0px_#111113]">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setEventDaySubmittedQuery(eventDaySearchQuery.trim());
+                }}
+                className="flex items-center gap-2 sm:gap-3"
               >
-                <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
-              </button>
+                <div className="relative flex-1">
+                  <Search className="w-5 h-5 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={eventDaySearchQuery}
+                    onChange={(e) => {
+                      setEventDaySearchQuery(e.target.value);
+                      if (!e.target.value.trim()) setEventDaySubmittedQuery('');
+                    }}
+                    placeholder={
+                      isAr
+                        ? 'اكتب الكود (4 أرقام) أو الاسم للبحث...'
+                        : 'Enter 4-digit code or name to search...'
+                    }
+                    className="w-full ps-11 pe-10 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm sm:text-base font-black text-[#111113]"
+                  />
+                  {eventDaySearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEventDaySearchQuery('');
+                        setEventDaySubmittedQuery('');
+                      }}
+                      className="absolute top-1/2 -translate-y-1/2 end-3 p-1 rounded-lg hover:bg-black/10 text-[#111113]/60 cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Explicit Search Button next to the input */}
+                <button
+                  type="submit"
+                  className="px-4 sm:px-6 py-3 rounded-xl bg-[#111113] hover:bg-black text-[#FACC15] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#CA8A04] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-2 cursor-pointer shrink-0"
+                >
+                  <Search className="w-4 h-4" />
+                  <span>{isAr ? 'بحث' : 'Search'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void fetchAllBookings()}
+                  disabled={loadingList}
+                  className="p-3.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  title={isAr ? 'تحديث البيانات' : 'Refresh'}
+                >
+                  <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
+                </button>
+              </form>
+
+              {/* Highlighted Search Results Card right below Search Bar */}
+              {(eventDaySearchQuery.trim() || eventDaySubmittedQuery.trim()) && (
+                <div className="pt-2 border-t-2 border-[#111113]/10 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-black text-[#111113]/70">
+                    <span>
+                      {isAr
+                        ? `نتائج البحث (${eventDaySearchResults.length})`
+                        : `Search Results (${eventDaySearchResults.length})`}
+                    </span>
+                  </div>
+
+                  {eventDaySearchResults.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-bold text-center">
+                      {isAr
+                        ? 'مفيش شخص مسجل مطابق للاسم أو الكود ده.'
+                        : 'No matching attendee found.'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-72 overflow-y-auto">
+                      {eventDaySearchResults.map((b) => {
+                        const isBusy = busyCode === b.bookingId;
+                        return (
+                          <div
+                            key={b.bookingId}
+                            className={`p-3.5 rounded-2xl border-2 flex items-center justify-between gap-3 ${
+                              b.checkedIn
+                                ? 'bg-emerald-50 border-emerald-600'
+                                : 'bg-[#FFFBEB] border-[#111113]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  dir="ltr"
+                                  className="px-2.5 py-0.5 rounded-lg bg-[#FACC15] border border-[#111113] font-mono font-black text-xs text-[#111113]"
+                                >
+                                  {b.bookingId}
+                                </span>
+                                <h4 className="font-black text-sm sm:text-base text-[#111113]">
+                                  {b.attendee.fullName}
+                                </h4>
+                                {b.checkedIn && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-black">
+                                    <Check className="w-3 h-3" />
+                                    {isAr ? 'تم تسجيل حضوره' : 'Checked In'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-bold text-[#111113]/65 mt-0.5">
+                                {b.attendee.area} · <span dir="ltr">{b.attendee.phone}</span>
+                              </p>
+                            </div>
+
+                            {!b.checkedIn ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleCheckIn(b, true)}
+                                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
+                              >
+                                {isAr ? 'تسجيل حضور ✓' : 'Check In ✓'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleToggleCheckIn(b, false)}
+                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-red-50 text-red-700 font-black text-xs border border-red-300 shrink-0 cursor-pointer disabled:opacity-50"
+                              >
+                                {isAr ? 'إلغاء الحضور' : 'Undo'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
 
             {/* Attendance Statistics Cards */}
@@ -1009,13 +1106,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
 
                 {checkedInList.length === 0 ? (
                   <div className="py-12 text-center text-[#111113]/45 text-xs font-bold">
-                    {eventDaySearchQuery
-                      ? isAr
-                        ? 'مفيش حد في قائمة الحاضرين مطابق للبحث'
-                        : 'No arrived attendees match search'
-                      : isAr
-                      ? 'لسه مفيش حد حضر لحد دلوقتي'
-                      : 'No attendees checked in yet'}
+                    {isAr ? 'لسه مفيش حد حضر لحد دلوقتي' : 'No attendees checked in yet'}
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
@@ -1082,13 +1173,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
 
                 {notCheckedInList.length === 0 ? (
                   <div className="py-12 text-center text-[#111113]/45 text-xs font-bold">
-                    {eventDaySearchQuery
-                      ? isAr
-                        ? 'مفيش أسماء مطابقة في قائمة المنتظرين'
-                        : 'No pending attendees match search'
-                      : isAr
-                      ? 'كل المسجلين حضروا الحفلة!'
-                      : 'All registered attendees have arrived!'}
+                    {isAr ? 'كل المسجلين حضروا الحفلة!' : 'All registered attendees have arrived!'}
                   </div>
                 ) : (
                   <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
