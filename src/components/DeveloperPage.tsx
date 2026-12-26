@@ -27,19 +27,17 @@ import {
   Palette,
   Plus,
   QrCode,
+  Quote,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
-  Settings2,
   Shield,
   Sliders,
-  Sparkles,
   Terminal,
   Trash2,
   Upload,
   UserCheck,
-  Users,
   X,
 } from 'lucide-react';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -110,6 +108,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPass, setShowLoginPass] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [loginShake, setLoginShake] = useState(false);
 
   const [activeSection, setActiveSection] = useState<DevSection>('overview');
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
@@ -211,6 +210,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       setLoginPassword('');
     } else {
       setAuthError(isAr ? 'كلمة مرور المبرمج غير صحيحة.' : 'Incorrect developer password.');
+      setLoginShake(true);
+      window.setTimeout(() => setLoginShake(false), 450);
     }
   };
 
@@ -546,78 +547,137 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     }
   };
 
-  // Developer Auth Screen
+  // Developer Auth Screen (Matching Booking Site Aesthetic & Effects)
   if (!isAuthenticated) {
     return (
       <div
-        className="min-h-screen bg-[#0F172A] text-slate-100 flex flex-col items-center justify-center p-4 sm:p-6"
+        className="min-h-screen bg-[#EFECE6] text-[#111113] flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden"
         dir={isAr ? 'rtl' : 'ltr'}
       >
-        <div className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
-              <Terminal className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-black text-white leading-tight">
-                {isAr ? 'بوابة المبرمج الشاملة' : 'Developer Master Portal'}
-              </h1>
-              <p className="text-xs font-medium text-slate-400">
-                {isAr ? 'تحكم كامل في موقع الحجز ولوحة التحكم والماسح' : 'Full System & Site Control Center'}
-              </p>
+        {/* Decorative Floating Geometric Accents (Same as HeroBanner) */}
+        <span
+          aria-hidden="true"
+          className="anim-float-slow pointer-events-none block absolute top-10 right-[8%] w-6 h-6 rounded-md bg-[#FACC15] border-2 border-[#111113] rotate-12 shadow-brutal-sm"
+        />
+        <span
+          aria-hidden="true"
+          className="anim-float-reverse pointer-events-none block top-24 left-[10%] absolute w-5 h-5 rounded-full bg-[#FBE165] border-2 border-[#111113]"
+        />
+        <span
+          aria-hidden="true"
+          className="anim-float-reverse pointer-events-none block bottom-16 right-[12%] absolute w-4 h-4 rounded-sm bg-[#111113] rotate-45 opacity-15"
+        />
+        <span
+          aria-hidden="true"
+          className="anim-float-slow pointer-events-none block bottom-20 left-[8%] absolute w-8 h-8 rounded-full bg-[#FACC15]/45 border-2 border-[#111113]/40"
+        />
+
+        <div className="relative z-10 w-full max-w-md space-y-5">
+          {/* Top Pulsing Badge matching HeroBanner */}
+          <div className="text-center">
+            <div className="anim-pop-in inline-flex items-center gap-2 font-mono text-xs bg-white border-2 border-[#111113] px-4 py-1.5 rounded-full shadow-brutal-sm">
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#FACC15] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#FACC15] border border-[#111113]" />
+              </span>
+              <span className="font-black text-[#111113]">
+                {isAr ? siteConfig.site.churchNameAr : siteConfig.site.churchNameEn}
+              </span>
             </div>
           </div>
 
-          {authError && (
-            <div className="p-3 rounded-xl bg-red-950/70 border border-red-700 text-red-200 text-xs font-bold flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
-              <span>{authError}</span>
+          <div
+            className={`anim-fade-up relative bg-white border-2 border-[#111113] rounded-3xl p-6 sm:p-8 shadow-brutal-xl space-y-6 ${
+              loginShake ? 'anim-shake' : ''
+            }`}
+          >
+            {/* Floating Corner Lock Stamp */}
+            <div
+              className={`absolute -top-3.5 ${
+                isAr ? 'left-6' : 'right-6'
+              } inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm`}
+            >
+              <Terminal className="w-3.5 h-3.5 text-[#111113]" />
+              <span className="text-[11px] font-black text-[#111113]">
+                {isAr ? 'صلاحية المبرمج' : 'Developer Access'}
+              </span>
             </div>
-          )}
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                {isAr ? 'كلمة مرور المبرمج (Developer Key)' : 'Developer Password'}
-              </label>
-              <div className="relative">
-                <input
-                  type={showLoginPass ? 'text' : 'password'}
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="••••••••"
-                  dir="ltr"
-                  autoFocus
-                  className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-slate-700 focus:border-amber-400 focus:outline-none text-base font-mono font-bold text-white text-center tracking-widest"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowLoginPass((v) => !v)}
-                  className="absolute top-1/2 -translate-y-1/2 end-3 p-1 text-slate-400 hover:text-white cursor-pointer"
-                  aria-label="Toggle visibility"
-                >
-                  {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+            <div className="flex flex-col items-center text-center space-y-3 pt-2">
+              <div className="w-16 h-16 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal flex items-center justify-center">
+                <Terminal className="w-8 h-8 text-[#111113] stroke-[2.3]" />
+              </div>
+
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-black text-[#111113] leading-tight">
+                  {isAr ? 'بوابة ' : 'Developer '}
+                  <span className="relative inline-block isolate">
+                    <span className="relative z-10">{isAr ? 'المبرمج الشاملة' : 'Master Portal'}</span>
+                    <span
+                      aria-hidden="true"
+                      className="anim-highlighter absolute inset-x-[-0.1em] bottom-[0.06em] h-[0.28em] bg-[#FBE165] z-0"
+                    />
+                  </span>
+                </h1>
+                <p className="text-xs sm:text-sm font-semibold text-[#111113]/70 mt-1.5 leading-relaxed">
+                  {isAr
+                    ? 'التحكم الكامل في موقع الحجز ولوحة الإدارة وماسح التذاكر'
+                    : 'Full System Control for Booking, Admin & Scanner'}
+                </p>
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-3 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Lock className="w-4 h-4" />
-              <span>{isAr ? 'دخول بوابة المبرمج' : 'Unlock Developer Portal'}</span>
-            </button>
-          </form>
+            {authError && (
+              <div className="p-3 rounded-xl bg-red-50 border-2 border-red-400 text-red-800 text-xs font-black flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+                <span>{authError}</span>
+              </div>
+            )}
 
-          <button
-            type="button"
-            onClick={onExitToSite}
-            className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs border border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
-            <span>{isAr ? 'العودة لموقع الحجز' : 'Back to Public Site'}</span>
-          </button>
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="block text-xs font-black text-[#111113]/80 mb-1.5">
+                  {isAr ? 'كلمة مرور المبرمج (Developer Key)' : 'Developer Password'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={showLoginPass ? 'text' : 'password'}
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="••••"
+                    dir="ltr"
+                    autoFocus
+                    className="w-full px-4 py-3.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] focus:bg-white focus:outline-none text-lg font-mono font-black text-[#111113] text-center tracking-widest shadow-brutal-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPass((v) => !v)}
+                    className="absolute top-1/2 -translate-y-1/2 end-3 p-1.5 rounded-lg text-[#111113]/60 hover:text-[#111113] hover:bg-[#EFECE6] cursor-pointer"
+                    aria-label="Toggle visibility"
+                  >
+                    {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-editorial w-full py-3.5 px-5 rounded-xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+                <span>{isAr ? 'دخول بوابة المبرمج' : 'Unlock Developer Portal'}</span>
+              </button>
+            </form>
+
+            <button
+              type="button"
+              onClick={onExitToSite}
+              className="btn-brutal w-full py-2.5 px-4 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-black text-xs border-2 border-[#111113] shadow-brutal-sm flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+              <span>{isAr ? 'العودة لموقع الحجز' : 'Back to Public Site'}</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -650,20 +710,20 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Enterprise Top Bar */}
-      <header className="sticky top-0 z-40 bg-slate-950 text-white border-b border-slate-800">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
-              <Terminal className="w-5 h-5" />
+    <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
+      {/* Sticky Navbar matching Header.tsx */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b-2 border-[#111113] shadow-brutal-sm">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-[#111113] flex items-center justify-center shrink-0">
+              <Terminal className="w-4 h-4 stroke-[2.5]" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-sm sm:text-base font-black text-white whitespace-nowrap truncate">
-                {isAr ? 'بوابة المبرمج الشاملة' : 'Developer Master Console'}
+              <h1 className="text-xs sm:text-sm font-black text-[#111113] whitespace-nowrap truncate">
+                {isAr ? 'بوابة المبرمج الشاملة' : 'Developer Portal'}
               </h1>
-              <p className="text-[11px] text-slate-400 whitespace-nowrap truncate">
-                {isAr ? 'كنيسة الملاك روفائيل · تحكم كامل في الحجز والإدارة' : 'Full Booking & Admin Control'}
+              <p className="text-[10.5px] font-bold text-[#111113]/60 whitespace-nowrap truncate">
+                {isAr ? siteConfig.site.churchNameAr : siteConfig.site.churchNameEn}
               </p>
             </div>
           </div>
@@ -674,7 +734,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 type="button"
                 onClick={() => void handleSaveConfig()}
                 disabled={savingConfig}
-                className="px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="btn-brutal px-3.5 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>{isAr ? 'حفظ ونشر الآن' : 'Save & Publish'}</span>
@@ -685,9 +745,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold whitespace-nowrap"
+              className="btn-brutal hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap"
             >
-              <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#CA8A04]" />
               <span>{isAr ? 'موقع الحجز' : 'Booking Site'}</span>
             </a>
 
@@ -695,25 +755,25 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               href="/admin"
               target="_blank"
               rel="noopener noreferrer"
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold whitespace-nowrap"
+              className="btn-brutal hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap"
             >
-              <Shield className="w-3.5 h-3.5 text-emerald-400" />
+              <Shield className="w-3.5 h-3.5 text-emerald-700" />
               <span>{isAr ? 'لوحة التحكم' : 'Admin'}</span>
             </a>
 
             <button
               type="button"
               onClick={onExitToSite}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="btn-brutal px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               {isAr ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isAr ? 'خروج' : 'Exit'}</span>
+              <span className="hidden sm:inline">{isAr ? 'خروج للموقع' : 'Exit'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleLock}
-              className="p-2 rounded-lg bg-slate-800 hover:bg-red-600 text-slate-200 hover:text-white transition-colors cursor-pointer"
+              className="btn-brutal p-2 rounded-xl bg-[#111113] hover:bg-red-600 text-[#FACC15] hover:text-white border-2 border-[#111113] shadow-brutal-sm transition-colors cursor-pointer"
               title={isAr ? 'قفل بوابة المبرمج' : 'Lock Portal'}
             >
               <LogOut className="w-4 h-4" />
@@ -722,12 +782,99 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         </div>
       </header>
 
-      {/* Unsaved Sticky Prompt Bar */}
+      {/* Hero Editorial Strip matching HeroBanner.tsx */}
+      <section className="bg-[#EFECE6] border-b-2 border-[#111113] py-6 sm:py-8 px-4 sm:px-6 relative overflow-hidden">
+        {/* Decorative Floating Festive Accents */}
+        <span
+          aria-hidden="true"
+          className="anim-float-slow pointer-events-none block absolute top-4 right-[4%] w-4 h-4 sm:w-5 sm:h-5 rounded-md bg-[#FACC15] border-2 border-[#111113] rotate-12 opacity-80 shadow-brutal-sm"
+        />
+        <span
+          aria-hidden="true"
+          className="anim-float-reverse pointer-events-none block top-10 left-[5%] absolute w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#FBE165] border-2 border-[#111113] opacity-85"
+        />
+        <span
+          aria-hidden="true"
+          className="anim-float-slow pointer-events-none block bottom-4 left-[10%] absolute w-5 h-5 rounded-full bg-[#FACC15]/40 border border-[#111113]/40"
+        />
+
+        <div className="max-w-[1440px] mx-auto relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+          <div className="space-y-2.5">
+            {/* Live Indicator Pill matching HeroBanner */}
+            <div className="anim-pop-in inline-flex items-center gap-2 font-mono text-[11px] sm:text-xs bg-white border-2 border-[#111113] px-3.5 py-1 rounded-full shadow-brutal-sm">
+              <span className="relative flex h-2 w-2 shrink-0">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600" />
+              </span>
+              <span className="font-black text-[#111113]">
+                {isAr ? 'مربوط مباشرة بقاعدة البيانات · Firebase Live' : 'Connected Live · Firebase Firestore'}
+              </span>
+            </div>
+
+            <h2 className="anim-fade-up text-2xl sm:text-4xl font-black text-[#111113] tracking-tight leading-tight">
+              {isAr ? 'مركز ' : 'Developer '}
+              <span className="relative inline-block isolate">
+                <span className="relative z-10">{isAr ? 'التحكم الرئيسي للمبرمج' : 'Master Control'}</span>
+                <span
+                  aria-hidden="true"
+                  className="anim-highlighter absolute inset-x-[-0.08em] bottom-[0.04em] h-[0.26em] bg-[#FBE165] z-0"
+                />
+              </span>
+            </h2>
+            <p className="text-xs sm:text-sm font-bold text-[#111113]/70">
+              {isAr
+                ? 'نفس تجربة وتصميم موقع الحجز لتحرير كل النصوص، المواعيد، المناطق، الصلاحيات والحجوزات لحظياً.'
+                : 'Manage booking copy, schedule, neighborhoods, security & live reservations in real time.'}
+            </p>
+          </div>
+
+          {/* Swiss Quote Status Box matching HeroBanner Welcome Box */}
+          <div className="notice-swiss group relative flex items-stretch bg-white border-2 border-[#111113] rounded-2xl overflow-hidden shadow-brutal md:max-w-sm w-full shrink-0">
+            <div
+              aria-hidden="true"
+              className="w-12 sm:w-14 shrink-0 bg-[#FACC15] border-e-2 border-[#111113] flex items-center justify-center transition-colors group-hover:bg-[#F4C409]"
+            >
+              <Quote className="w-5 h-5 text-[#111113] stroke-[2.2]" />
+            </div>
+            <div className="px-4 py-3 flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#111113]/60">
+                  {isAr ? 'حالة موقع الحجز الآن' : 'Booking Status'}
+                </span>
+                <span className="font-mono text-xs font-black tabular-nums text-[#CA8A04]">
+                  {analytics.confirmedCount} {isAr ? 'مؤكد' : 'Conf.'}
+                </span>
+              </div>
+              <p className="text-sm font-black text-[#111113] mt-0.5">
+                {draft.site.isMaintenanceMode
+                  ? isAr
+                    ? 'وضع الصيانة مفعّل حالياً'
+                    : 'Maintenance Mode Active'
+                  : draft.site.isBookingOpen
+                  ? isAr
+                    ? 'الحجز مفتوح ويستقبل تسجيلات'
+                    : 'Booking Open & Live'
+                  : isAr
+                  ? 'الحجز مغلق للجمهور'
+                  : 'Booking Closed'}
+              </p>
+            </div>
+            <span
+              aria-hidden="true"
+              className={`notice-swiss-bar pointer-events-none absolute bottom-0 inset-x-0 h-[3px] bg-[#111113] ${
+                isAr ? 'origin-right' : 'origin-left'
+              }`}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Unsaved Sticky Prompt Bar (Swiss Neo-Brutalist) */}
       {hasUnsaved && (
-        <div className="bg-amber-50 border-b border-amber-300 px-4 sm:px-6 py-2.5">
+        <div className="sticky top-[62px] z-30 bg-[#FACC15] border-b-2 border-[#111113] px-4 sm:px-6 py-2.5 shadow-brutal-sm">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-amber-950">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#111113]">
+              <AlertTriangle className="w-4 h-4 text-[#111113] shrink-0" />
               <span>
                 {isAr
                   ? 'يوجد تعديلات غير محفوظة. اضغط "حفظ ونشر التغييرات" لتطبيقها على كل الموقع فوراً.'
@@ -741,7 +888,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   setDraft(siteConfig);
                   setHasUnsaved(false);
                 }}
-                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-100 cursor-pointer"
+                className="btn-brutal px-3 py-1.5 rounded-xl bg-white border-2 border-[#111113] text-[#111113] text-xs font-black shadow-brutal-sm cursor-pointer"
               >
                 {isAr ? 'تراجع' : 'Discard'}
               </button>
@@ -749,7 +896,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 type="button"
                 onClick={() => void handleSaveConfig()}
                 disabled={savingConfig}
-                className="px-4 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                className="btn-brutal px-4 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                 <span>{isAr ? 'حفظ ونشر التغييرات' : 'Save & Publish'}</span>
@@ -761,19 +908,19 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Feedback Banner */}
       {banner && (
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4">
+        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-4 anim-fade-up">
           <div
-            className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-3 ${
+            className={`px-4 py-3 rounded-2xl border-2 border-[#111113] shadow-brutal text-xs sm:text-sm font-black flex items-center justify-between gap-3 ${
               banner.type === 'success'
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                ? 'bg-[#FACC15] text-[#111113]'
                 : banner.type === 'warning'
-                ? 'bg-amber-50 border-amber-300 text-amber-900'
-                : 'bg-red-50 border-red-300 text-red-900'
+                ? 'bg-[#EFECE6] text-[#111113]'
+                : 'bg-red-100 text-red-900'
             }`}
           >
             <div className="flex items-center gap-2">
               {banner.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#111113] shrink-0" />
               ) : (
                 <AlertTriangle className="w-4 h-4 shrink-0" />
               )}
@@ -788,9 +935,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Workspace Container: Sidebar + Main Viewport */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto flex flex-col lg:flex-row gap-6 px-4 sm:px-6 py-6">
-        {/* Sidebar Navigation */}
-        <aside className="lg:w-[260px] shrink-0">
-          <nav className="bg-white border border-slate-200 rounded-2xl p-2 flex lg:flex-col gap-1 overflow-x-auto">
+        {/* Sidebar Navigation (Matching Booking Site Cards) */}
+        <aside className="lg:w-[275px] shrink-0 space-y-4">
+          <nav className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-2 flex lg:flex-col gap-1.5 overflow-x-auto">
             {navItems.map((item) => {
               const isActive = activeSection === item.id;
               return (
@@ -798,10 +945,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setActiveSection(item.id)}
-                  className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-all cursor-pointer border-2 ${
                     isActive
-                      ? 'bg-slate-900 text-amber-400'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? 'bg-[#FACC15] text-[#111113] border-[#111113] shadow-brutal-sm -translate-y-0.5'
+                      : 'text-[#111113]/75 border-transparent hover:bg-[#EFECE6] hover:border-[#111113]/30'
                   }`}
                 >
                   {item.icon}
@@ -812,15 +959,15 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
           </nav>
 
           {/* Compact Save Box in Sidebar */}
-          <div className="hidden lg:block mt-4 bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-            <p className="text-xs font-bold text-slate-500">
+          <div className="hidden lg:block bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-3">
+            <p className="text-xs font-black text-[#111113]/70">
               {isAr ? 'نشر الإعدادات المباشر' : 'Live Publish'}
             </p>
             <button
               type="button"
               onClick={() => void handleSaveConfig()}
               disabled={savingConfig}
-              className="w-full py-2.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              className="btn-editorial w-full py-2.5 px-4 rounded-xl font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {savingConfig ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
               <span>{isAr ? 'حفظ كل الإعدادات' : 'Save All Settings'}</span>
@@ -828,7 +975,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             <button
               type="button"
               onClick={() => setConfirmResetOpen(true)}
-              className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn-brutal w-full py-2 px-3 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{isAr ? 'استعادة الافتراضي' : 'Reset Defaults'}</span>
@@ -840,23 +987,26 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         <main className="flex-1 min-w-0 space-y-6">
           {/* ==================== 1. OVERVIEW & LINKS ==================== */}
           {activeSection === 'overview' && (
-            <div className="space-y-6">
+            <div key="overview" className="anim-step-in space-y-6">
               <div>
-                <h2 className="text-xl font-black text-slate-900">
+                <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                   {isAr ? 'نظرة عامة والتحكم السريع' : 'Overview & Quick Controls'}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                   {isAr ? 'إحصائيات مباشرة من قاعدة البيانات وروابط الوصول السريع لكل أقسام النظام' : 'Live Firestore metrics and instant master controls'}
                 </p>
               </div>
 
               {/* Quick Portal Links */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                 {urls.map((u) => (
-                  <div key={u.id} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  <div
+                    key={u.id}
+                    className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-3 hover:-translate-y-0.5 transition-transform duration-200"
+                  >
                     <div>
-                      <p className="text-xs font-black text-slate-900">{isAr ? u.labelAr : u.labelEn}</p>
-                      <p dir="ltr" className="text-xs font-mono text-slate-500 mt-0.5 text-start truncate">
+                      <p className="text-xs sm:text-sm font-black text-[#111113]">{isAr ? u.labelAr : u.labelEn}</p>
+                      <p dir="ltr" className="text-xs font-mono font-bold text-[#CA8A04] mt-0.5 text-start truncate">
                         {u.path}
                       </p>
                     </div>
@@ -864,16 +1014,16 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       <button
                         type="button"
                         onClick={() => void copyText(u.url, u.id)}
-                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="btn-brutal flex-1 py-1.5 px-2.5 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        {copiedId === u.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copiedId === u.id ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
                         <span>{copiedId === u.id ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
                       </button>
                       <a
                         href={u.path}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="py-1.5 px-2.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-bold flex items-center gap-1"
+                        className="btn-brutal py-1.5 px-3 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>{isAr ? 'فتح' : 'Open'}</span>
@@ -884,17 +1034,19 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Master Instant Switches */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-amber-500" />
+              <div className="relative bg-white border-2 border-[#111113] rounded-2xl shadow-brutal-lg p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-[#111113]/10">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
+                    <span className="w-8 h-8 rounded-xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center shadow-brutal-sm">
+                      <Sliders className="w-4 h-4 text-[#111113]" />
+                    </span>
                     <span>{isAr ? 'مفاتيح التحكم الفورية في النظام' : 'Master System Switches'}</span>
                   </h3>
                   <button
                     type="button"
                     onClick={() => void handleSaveConfig()}
                     disabled={savingConfig || !hasUnsaved}
-                    className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-black disabled:opacity-40 cursor-pointer"
+                    className="btn-brutal px-4 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black disabled:opacity-40 cursor-pointer"
                   >
                     {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin inline me-1" /> : null}
                     {isAr ? 'حفظ التبديلات' : 'Apply Switches'}
@@ -958,38 +1110,38 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
               {/* Breakdown Analytics */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                  <h3 className="text-sm font-black text-slate-900">
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113]">
                     {isAr ? 'التوزيع الديموغرافي للحضور المؤكدين' : 'Confirmed Demographics'}
                   </h3>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <p className="text-xs text-slate-500 font-bold">{isAr ? 'شباب (أولاد)' : 'Males'}</p>
-                      <p className="text-xl font-black tabular-nums text-slate-900 mt-1">{analytics.malesCount}</p>
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
+                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'شباب (أولاد)' : 'Males'}</p>
+                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">{analytics.malesCount}</p>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <p className="text-xs text-slate-500 font-bold">{isAr ? 'بنات' : 'Females'}</p>
-                      <p className="text-xl font-black tabular-nums text-slate-900 mt-1">{analytics.femalesCount}</p>
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
+                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'بنات' : 'Females'}</p>
+                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">{analytics.femalesCount}</p>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <p className="text-xs text-slate-500 font-bold">{isAr ? 'شمامسة' : 'Deacons'}</p>
-                      <p className="text-xl font-black tabular-nums text-amber-600 mt-1">{analytics.deaconsCount}</p>
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
+                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'شمامسة' : 'Deacons'}</p>
+                      <p className="anim-tick text-xl font-black tabular-nums text-[#CA8A04] mt-1">{analytics.deaconsCount}</p>
                     </div>
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                      <p className="text-xs text-slate-500 font-bold">{isAr ? 'طلبة / خريجين' : 'Stud / Grad'}</p>
-                      <p className="text-xl font-black tabular-nums text-slate-900 mt-1">
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
+                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'طلبة / خريجين' : 'Stud / Grad'}</p>
+                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">
                         {analytics.studentsCount} / {analytics.graduatesCount}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-                  <h3 className="text-sm font-black text-slate-900">
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113]">
                     {isAr ? 'توزيع المناطق الجغرافية' : 'Registrations by Area'}
                   </h3>
                   {analytics.areaBreakdown.length === 0 ? (
-                    <p className="text-xs text-slate-400 py-4 text-center">
+                    <p className="text-xs font-bold text-[#111113]/45 py-4 text-center">
                       {isAr ? 'لا توجد حجوزات بعد' : 'No data yet'}
                     </p>
                   ) : (
@@ -998,14 +1150,14 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         const pct = analytics.confirmedCount > 0 ? Math.round((count / analytics.confirmedCount) * 100) : 0;
                         return (
                           <div key={areaName} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs font-bold">
-                              <span className="text-slate-800">{areaName}</span>
-                              <span className="font-mono tabular-nums text-slate-600">
+                            <div className="flex items-center justify-between text-xs font-black">
+                              <span className="text-[#111113]">{areaName}</span>
+                              <span className="font-mono tabular-nums text-[#111113]/75">
                                 {count} ({pct}%)
                               </span>
                             </div>
-                            <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                            <div className="h-2.5 rounded-full bg-[#EFECE6] border border-[#111113] overflow-hidden">
+                              <div className="h-full bg-[#FACC15] rounded-full" style={{ width: `${pct}%` }} />
                             </div>
                           </div>
                         );
@@ -1019,13 +1171,13 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 2. BOOKING SITE COPY & SETTINGS ==================== */}
           {activeSection === 'booking-site' && (
-            <div className="space-y-6">
+            <div key="booking-site" className="anim-step-in space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900">
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                     {isAr ? 'التحكم الكامل في موقع الحجز' : 'Booking Site Content & Rules'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                     {isAr ? 'تعديل كل النصوص والمواعيد وسعة الحجز ووضع الصيانة والتنبيهات والفوتر' : 'Edit all text, schedule, capacity limits, notices, and footer'}
                   </p>
                 </div>
@@ -1033,7 +1185,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   type="button"
                   onClick={() => void handleSaveConfig()}
                   disabled={savingConfig}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs flex items-center gap-2 cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isAr ? 'حفظ ونشر التعديلات' : 'Save Changes'}</span>
@@ -1041,8 +1193,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Status, Capacity & Maintenance */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? '1. حالة الحجز، السعة القصوى، ووضع الصيانة' : '1. Booking Status, Capacity & Maintenance'}
                 </h3>
 
@@ -1092,8 +1244,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Hero & Welcome */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? '2. الواجهة الرئيسية ونص الترحيب' : '2. Hero Headline & Welcome Banner'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1113,8 +1265,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Date, Time, Venue & Countdown */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? '3. الموعد والمكان والعد التنازلي' : '3. Event Schedule, Venue & Countdown'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1130,21 +1282,21 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
 
                 <div className="pt-2 flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-black text-[#111113] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draft.site.showCountdown}
                       onChange={(e) => updateDraft((c) => ({ ...c, site: { ...c.site, showCountdown: e.target.checked } }))}
-                      className="w-4 h-4 accent-slate-900"
+                      className="w-4 h-4 accent-[#111113]"
                     />
                     <span>{isAr ? 'إظهار العد التنازلي في الرئيسية' : 'Show live countdown timer'}</span>
                   </label>
-                  <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-black text-[#111113] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draft.site.showAttentionNotice}
                       onChange={(e) => updateDraft((c) => ({ ...c, site: { ...c.site, showAttentionNotice: e.target.checked } }))}
-                      className="w-4 h-4 accent-slate-900"
+                      className="w-4 h-4 accent-[#111113]"
                     />
                     <span>{isAr ? 'إظهار شريط التنبيه المهم' : 'Show attention notice banner'}</span>
                   </label>
@@ -1152,8 +1304,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Attention Notice & Footer */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? '4. شريط التنبيه والفوتر' : '4. Attention Notice & Footer'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1170,13 +1322,13 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 3. PROGRAM, AREAS & FORM CONTROL ==================== */}
           {activeSection === 'program-form' && (
-            <div className="space-y-6">
+            <div key="program-form" className="anim-step-in space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900">
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                     {isAr ? 'إدارة البرنامج والمناطق واستمارة الحجز' : 'Program, Areas & Registration Form'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                     {isAr ? 'تحكم في فقرات الحفل، المناطق المتاحة في الحجز، والحقول المطلوبة' : 'Manage event segments, areas list, and form rules'}
                   </p>
                 </div>
@@ -1184,7 +1336,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   type="button"
                   onClick={() => void handleSaveConfig()}
                   disabled={savingConfig}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs flex items-center gap-2 cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
@@ -1192,8 +1344,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Form Fields Toggle Controls */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? 'حقول استمارة الحجز وصلاحيات التعديل' : 'Form Fields & User Permissions'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1254,10 +1406,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Areas Dynamic Manager */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-amber-500" />
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b-2 border-[#111113]/10 pb-2.5">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-[#CA8A04]" />
                     <span>{isAr ? 'المناطق السكنية في الاستمارة' : 'Neighborhood Areas'}</span>
                   </h3>
                   <button
@@ -1274,7 +1426,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         },
                       }))
                     }
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="btn-brutal px-3 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{isAr ? 'إضافة منطقة' : 'Add Area'}</span>
@@ -1283,7 +1435,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
                 <div className="space-y-2.5">
                   {draft.form.areas.map((areaItem, index) => (
-                    <div key={`${areaItem.value}-${index}`} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                    <div key={`${areaItem.value}-${index}`} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-[#F8F7F4] border-2 border-[#111113] rounded-xl p-2.5">
                       <div className="md:col-span-5">
                         <input
                           type="text"
@@ -1297,7 +1449,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                             });
                           }}
                           placeholder={isAr ? 'الاسم بالعربي' : 'Arabic Name'}
-                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-bold"
+                          className="w-full px-3 py-2 rounded-xl bg-white border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                         />
                       </div>
                       <div className="md:col-span-5">
@@ -1314,7 +1466,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                             });
                           }}
                           placeholder="English Name"
-                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs font-bold"
+                          className="w-full px-3 py-2 rounded-xl bg-white border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                         />
                       </div>
                       <div className="md:col-span-2 flex items-center justify-end gap-1">
@@ -1328,7 +1480,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                               return { ...c, form: { ...c.form, areas: next } };
                             })
                           }
-                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-white border-2 border-[#111113] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1342,7 +1494,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                               return { ...c, form: { ...c.form, areas: next } };
                             })
                           }
-                          className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                          className="p-1.5 rounded-lg bg-white border-2 border-[#111113] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1366,9 +1518,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Program Segments Manager */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                  <h3 className="text-sm font-black text-slate-900">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b-2 border-[#111113]/10 pb-2.5">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113]">
                     {isAr ? 'فقرات برنامج الحفلة (Program Banner)' : 'Event Program Segments'}
                   </h3>
                   <button
@@ -1398,7 +1550,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         };
                       })
                     }
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    className="btn-brutal px-3 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{isAr ? 'إضافة فقرة' : 'Add Segment'}</span>
@@ -1420,9 +1572,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
                 <div className="space-y-3">
                   {draft.program.segments.map((seg, idx) => (
-                    <div key={seg.id} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div key={seg.id} className="bg-[#F8F7F4] border-2 border-[#111113] rounded-2xl p-4 space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-black text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                        <span className="font-mono text-xs font-black text-[#111113] bg-[#FACC15] border border-[#111113] px-2.5 py-0.5 rounded-lg">
                           #{seg.number}
                         </span>
                         <div className="flex items-center gap-2">
@@ -1436,7 +1588,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                                 return { ...c, program: { ...c.program, segments: next } };
                               });
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-bold"
+                            className="px-2.5 py-1 rounded-lg bg-white border-2 border-[#111113] text-xs font-black text-[#111113]"
                           >
                             <option value="blacklight">{isAr ? 'تصميم مسرح أسود' : 'Blacklight Stage'}</option>
                             <option value="sketch">{isAr ? 'تصميم سكتش وألعاب' : 'Sketch & Games'}</option>
@@ -1519,13 +1671,13 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 4. ADMIN & SCANNER CONTROL ==================== */}
           {activeSection === 'admin-scanner' && (
-            <div className="space-y-6">
+            <div key="admin-scanner" className="anim-step-in space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900">
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                     {isAr ? 'التحكم في لوحة الإدارة والماسح وكلمات المرور' : 'Admin, Scanner & Security Control'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                     {isAr ? 'تغيير باسوردات الدخول وتحديد صلاحيات المشرفين وإعدادات يوم الحفلة والماسح' : 'Configure passwords, admin permissions, event day banner, and QR scanner options'}
                   </p>
                 </div>
@@ -1533,7 +1685,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   type="button"
                   onClick={() => void handleSaveConfig()}
                   disabled={savingConfig}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs flex items-center gap-2 cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
@@ -1541,9 +1693,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Passwords */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                  <KeyRound className="w-4 h-4 text-amber-500" />
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2 border-b-2 border-[#111113]/10 pb-2.5">
+                  <KeyRound className="w-4 h-4 text-[#CA8A04]" />
                   <span>{isAr ? 'كلمات المرور (Passwords)' : 'Portal Access Passwords'}</span>
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1572,8 +1724,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Admin Panel Settings */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 border-b border-slate-100 pb-2.5">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? 'إعدادات وصلاحيات لوحة التحكم (/admin)' : 'Admin Dashboard Settings'}
                 </h3>
 
@@ -1640,9 +1792,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Standalone Scanner Settings */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-2.5">
-                  <QrCode className="w-4 h-4 text-emerald-600" />
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2 border-b-2 border-[#111113]/10 pb-2.5">
+                  <QrCode className="w-4 h-4 text-emerald-700" />
                   <span>{isAr ? 'إعدادات صفحة الماسح المستقل (/scanner)' : 'QR Scanner Page Settings'}</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1684,13 +1836,13 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 5. BOOKINGS MASTER CONTROL ==================== */}
           {activeSection === 'bookings-master' && (
-            <div className="space-y-5">
+            <div key="bookings-master" className="anim-step-in space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900">
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                     {isAr ? 'الإدارة الشاملة للحجوزات والعمليات الجماعية' : 'Master Bookings & Bulk Operations'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                     {isAr ? 'إضافة يدوية بكود مخصص، تعديل شامل، تصدير Excel/JSON، واستيراد ونسخ احتياطي' : 'Manual create, full override edit, CSV/JSON export & restore, bulk reset'}
                   </p>
                 </div>
@@ -1699,7 +1851,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsAddModalOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>{isAr ? 'إضافة حجز يدوي' : 'Add Booking'}</span>
@@ -1707,25 +1859,25 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <button
                     type="button"
                     onClick={handleExportCSV}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-white border-2 border-[#111113] shadow-brutal-sm hover:bg-[#EFECE6] text-[#111113] font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-emerald-600" />
+                    <Download className="w-3.5 h-3.5 text-emerald-700" />
                     <span>{isAr ? 'تصدير Excel CSV' : 'Export CSV'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleExportBookingsJSON}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-white border-2 border-[#111113] shadow-brutal-sm hover:bg-[#EFECE6] text-[#111113] font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <FileJson className="w-3.5 h-3.5 text-blue-600" />
+                    <FileJson className="w-3.5 h-3.5 text-[#CA8A04]" />
                     <span>{isAr ? 'نسخ احتياطي JSON' : 'Backup JSON'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => jsonImportRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-white border-2 border-[#111113] shadow-brutal-sm hover:bg-[#EFECE6] text-[#111113] font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5 text-slate-600" />
+                    <Upload className="w-3.5 h-3.5 text-[#111113]" />
                     <span>{isAr ? 'استيراد JSON' : 'Import JSON'}</span>
                   </button>
                   <input
@@ -1739,18 +1891,18 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Search & Segmented Filters */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3">
                 <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                   <input
                     type="text"
                     value={bookingSearch}
                     onChange={(e) => setBookingSearch(e.target.value)}
                     placeholder={isAr ? 'ابحث بالكود (4 أرقام)، الاسم، الموبايل، أو المنطقة...' : 'Search by code, name, phone, area...'}
-                    className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:border-slate-900 focus:outline-none text-xs sm:text-sm font-bold"
+                    className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:bg-white focus:outline-none text-xs sm:text-sm font-bold text-[#111113]"
                   />
                 </div>
-                <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto">
+                <div className="flex items-center gap-1.5 p-1 bg-[#EFECE6] border-2 border-[#111113] rounded-xl overflow-x-auto">
                   {(
                     [
                       ['all', isAr ? 'الكل' : 'All'],
@@ -1764,10 +1916,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       key={key}
                       type="button"
                       onClick={() => setBookingFilter(key)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap cursor-pointer transition-all ${
                         bookingFilter === key
-                          ? 'bg-white text-slate-900 shadow-sm'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-[#FACC15] text-[#111113] border border-[#111113] shadow-brutal-sm'
+                          : 'text-[#111113]/70 hover:text-[#111113]'
                       }`}
                     >
                       {label}
@@ -1777,37 +1929,37 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {bookingsError && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold">
+                <div className="p-3 rounded-xl bg-red-100 border-2 border-[#111113] text-red-900 text-xs font-black">
                   {bookingsError}
                 </div>
               )}
 
               {/* Data Table */}
-              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-start border-collapse">
                     <thead>
-                      <tr className="bg-slate-900 text-slate-200 text-xs font-bold">
-                        <th className="py-3 px-4 text-start">{isAr ? 'الكود' : 'Code'}</th>
-                        <th className="py-3 px-4 text-start">{isAr ? 'الاسم' : 'Name'}</th>
-                        <th className="py-3 px-4 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
-                        <th className="py-3 px-4 text-start">{isAr ? 'المنطقة' : 'Area'}</th>
-                        <th className="py-3 px-4 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                        <th className="py-3 px-4 text-center">{isAr ? 'الحضور' : 'Check-in'}</th>
-                        <th className="py-3 px-4 text-center">{isAr ? 'إدارة' : 'Manage'}</th>
+                      <tr className="bg-[#111113] text-[#FACC15] text-xs font-black">
+                        <th className="py-3.5 px-4 text-start">{isAr ? 'الكود' : 'Code'}</th>
+                        <th className="py-3.5 px-4 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                        <th className="py-3.5 px-4 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
+                        <th className="py-3.5 px-4 text-start">{isAr ? 'المنطقة' : 'Area'}</th>
+                        <th className="py-3.5 px-4 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                        <th className="py-3.5 px-4 text-center">{isAr ? 'الحضور' : 'Check-in'}</th>
+                        <th className="py-3.5 px-4 text-center">{isAr ? 'إدارة' : 'Manage'}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                    <tbody className="divide-y-2 divide-[#111113]/10 text-xs sm:text-sm">
                       {loadingBookings && bookings.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-slate-500">
+                          <td colSpan={7} className="py-10 text-center text-[#111113]/65 font-bold">
                             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
                             <span>{isAr ? 'جاري التحميل...' : 'Loading...'}</span>
                           </td>
                         </tr>
                       ) : filteredMasterBookings.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-slate-500 font-bold">
+                          <td colSpan={7} className="py-10 text-center text-[#111113]/65 font-black">
                             {isAr ? 'لا توجد حجوزات مطابقة' : 'No matching bookings'}
                           </td>
                         </tr>
@@ -1815,31 +1967,31 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         filteredMasterBookings.map((b) => {
                           const isBusy = busyBookingCode === b.bookingId;
                           return (
-                            <tr key={b.bookingId} className="hover:bg-slate-50">
+                            <tr key={b.bookingId} className="hover:bg-[#F8F7F4] transition-colors">
                               <td className="py-2.5 px-4 font-mono font-black tabular-nums" dir="ltr">
-                                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                <span className="px-2 py-0.5 rounded-lg bg-[#FACC15] text-[#111113] border border-[#111113]">
                                   #{b.bookingId}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 font-bold text-slate-900">
+                              <td className="py-2.5 px-4 font-black text-[#111113]">
                                 <div>{b.attendee.fullName}</div>
-                                <div className="text-[11px] text-slate-500 font-medium">
+                                <div className="text-[11px] text-[#111113]/60 font-bold">
                                   {b.attendee.gender === 'male' ? (b.attendee.isDeacon ? (isAr ? 'ولد · شماس' : 'Male · Deacon') : isAr ? 'ولد' : 'Male') : isAr ? 'بنت' : 'Female'}{' '}
                                   · {b.attendee.age} · {b.attendee.statusType === 'graduate' ? (isAr ? 'خريج' : 'Grad') : isAr ? 'طالب' : 'Student'}
                                 </div>
                               </td>
-                              <td className="py-2.5 px-4 font-mono tabular-nums text-xs" dir="ltr">
+                              <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-bold" dir="ltr">
                                 {b.attendee.phone}
                               </td>
-                              <td className="py-2.5 px-4 text-xs font-semibold text-slate-700">
+                              <td className="py-2.5 px-4 text-xs font-bold text-[#111113]/80">
                                 {b.attendee.area}
                               </td>
                               <td className="py-2.5 px-4">
                                 <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border ${
                                     b.status === 'cancelled'
-                                      ? 'bg-red-50 text-red-700 border border-red-200'
-                                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      ? 'bg-red-100 text-red-900 border-red-400'
+                                      : 'bg-emerald-100 text-emerald-900 border-emerald-500'
                                   }`}
                                 >
                                   {b.status === 'cancelled' ? (isAr ? 'ملغي' : 'Cancelled') : isAr ? 'مؤكد' : 'Confirmed'}
@@ -1857,10 +2009,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                                       setBusyBookingCode(null);
                                     }
                                   }}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-xl border-2 border-[#111113] text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                     b.checkedIn
                                       ? 'bg-emerald-600 text-white'
-                                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                      : 'bg-[#EFECE6] hover:bg-[#FACC15] text-[#111113]'
                                   }`}
                                 >
                                   <UserCheck className="w-3.5 h-3.5" />
@@ -1907,8 +2059,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Bulk Operations & Danger Zone */}
-              <div className="bg-white border border-red-200 rounded-2xl p-5 space-y-4">
-                <h3 className="text-sm font-black text-red-700 flex items-center gap-2">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm sm:text-base font-black text-red-700 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4" />
                   <span>{isAr ? 'عمليات جماعية وقاعدة البيانات (Danger Zone)' : 'Bulk Operations & Danger Zone'}</span>
                 </h3>
@@ -1916,10 +2068,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setBulkActionModal('reset-checkins')}
-                    className="p-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-start space-y-1 cursor-pointer"
+                    className="btn-brutal p-3.5 rounded-2xl bg-[#FBE165]/40 hover:bg-[#FACC15]/60 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
-                    <p className="text-xs font-black text-amber-950">{isAr ? 'تصفير حضور الكل' : 'Reset All Check-ins'}</p>
-                    <p className="text-[11px] text-amber-800">
+                    <p className="text-xs font-black text-[#111113]">{isAr ? 'تصفير حضور الكل' : 'Reset All Check-ins'}</p>
+                    <p className="text-[11px] font-semibold text-[#111113]/75">
                       {isAr ? 'إعادة حالة الحضور لـ "لم يحضر" بعد التجارب' : 'Clear checked-in flag for everyone'}
                     </p>
                   </button>
@@ -1927,10 +2079,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setBulkActionModal('delete-cancelled')}
-                    className="p-3.5 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-300 text-start space-y-1 cursor-pointer"
+                    className="btn-brutal p-3.5 rounded-2xl bg-orange-100 hover:bg-orange-200 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
                     <p className="text-xs font-black text-orange-950">{isAr ? 'حذف الحجوزات الملغاة فقط' : 'Delete Cancelled Only'}</p>
-                    <p className="text-[11px] text-orange-800">
+                    <p className="text-[11px] font-semibold text-orange-900/80">
                       {isAr ? 'تنظيف الحجوزات الملغاة نهائياً من القاعدة' : 'Remove cancelled bookings'}
                     </p>
                   </button>
@@ -1941,10 +2093,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       setWipeConfirmWord('');
                       setBulkActionModal('wipe-all');
                     }}
-                    className="p-3.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-300 text-start space-y-1 cursor-pointer"
+                    className="btn-brutal p-3.5 rounded-2xl bg-red-100 hover:bg-red-200 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
-                    <p className="text-xs font-black text-red-900">{isAr ? 'مسح جميع الحجوزات بالكامل' : 'Wipe All Bookings'}</p>
-                    <p className="text-[11px] text-red-700">
+                    <p className="text-xs font-black text-red-950">{isAr ? 'مسح جميع الحجوزات بالكامل' : 'Wipe All Bookings'}</p>
+                    <p className="text-[11px] font-semibold text-red-900/80">
                       {isAr ? 'حذف كل سجل الحجوزات (يتطلب كلمة تأكيد)' : 'Delete entire bookings collection'}
                     </p>
                   </button>
@@ -1955,13 +2107,13 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 6. THEMES & VISUALS ==================== */}
           {activeSection === 'themes' && (
-            <div className="space-y-6">
+            <div key="themes" className="anim-step-in space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-black text-slate-900">
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                     {isAr ? 'المظهر وألوان الموقع بالكامل' : 'Theme & Visual Controls'}
                   </h2>
-                  <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                     {isAr ? 'اختر هوية الألوان للموقع واضغط حفظ لتطبيقها فوراً عند جميع الزوار' : 'Select a color preset to apply across the booking and control portals'}
                   </p>
                 </div>
@@ -1969,7 +2121,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   type="button"
                   onClick={() => void handleSaveConfig()}
                   disabled={savingConfig}
-                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs flex items-center gap-2 cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   <span>{isAr ? 'حفظ المظهر' : 'Save Theme'}</span>
@@ -1984,23 +2136,23 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => updateDraft((c) => ({ ...c, theme: { ...c.theme, preset: opt.id } }))}
-                      className={`p-4 rounded-2xl border text-start transition-all space-y-3 cursor-pointer ${
+                      className={`p-4 rounded-2xl border-2 border-[#111113] text-start transition-all space-y-3 cursor-pointer ${
                         selected
-                          ? 'bg-slate-900 text-white border-slate-900 ring-2 ring-amber-400'
-                          : 'bg-white text-slate-900 border-slate-200 hover:border-slate-400'
+                          ? 'bg-[#111113] text-white shadow-brutal-md -translate-y-0.5'
+                          : 'bg-white text-[#111113] shadow-brutal-sm hover:bg-[#EFECE6]'
                       }`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
-                          <span className="w-6 h-6 rounded-lg border border-black/20" style={{ backgroundColor: opt.primaryHex }} />
-                          <span className="w-6 h-6 rounded-lg border border-black/20" style={{ backgroundColor: opt.bgHex }} />
-                          <span className="w-6 h-6 rounded-lg border border-black/20" style={{ backgroundColor: opt.inkHex }} />
+                          <span className="w-6 h-6 rounded-lg border-2 border-[#111113]" style={{ backgroundColor: opt.primaryHex }} />
+                          <span className="w-6 h-6 rounded-lg border-2 border-[#111113]" style={{ backgroundColor: opt.bgHex }} />
+                          <span className="w-6 h-6 rounded-lg border-2 border-[#111113]" style={{ backgroundColor: opt.inkHex }} />
                         </div>
-                        {selected && <CheckCircle2 className="w-5 h-5 text-amber-400" />}
+                        {selected && <CheckCircle2 className="w-5 h-5 text-[#FACC15]" />}
                       </div>
                       <div>
                         <p className="text-sm font-black">{isAr ? opt.nameAr : opt.nameEn}</p>
-                        <p className={`text-xs mt-0.5 ${selected ? 'text-slate-300' : 'text-slate-500'}`}>
+                        <p className={`text-xs font-semibold mt-0.5 ${selected ? 'text-white/75' : 'text-[#111113]/65'}`}>
                           {opt.descAr}
                         </p>
                       </div>
@@ -2013,22 +2165,22 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
           {/* ==================== 7. DIAGNOSTICS & JSON CONFIG ==================== */}
           {activeSection === 'diagnostics' && (
-            <div className="space-y-6">
+            <div key="diagnostics" className="anim-step-in space-y-6">
               <div>
-                <h2 className="text-xl font-black text-slate-900">
+                <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
                   {isAr ? 'تشخيص قاعدة البيانات وإعدادات JSON' : 'System Diagnostics & JSON Config'}
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
                   {isAr ? 'اختبار سرعة اتصال Firebase المباشر وعرض وتصدير ملف الإعدادات بالكامل' : 'Live Firestore ping test and raw JSON configuration management'}
                 </p>
               </div>
 
               {/* Connection Diagnostics */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <Activity className="w-5 h-5 text-emerald-600" />
-                    <h3 className="text-sm font-black text-slate-900">
+                    <Activity className="w-5 h-5 text-emerald-700" />
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
                       {isAr ? 'فحص اتصال قاعدة البيانات (Firebase Firestore)' : 'Firestore Connection Test'}
                     </h3>
                   </div>
@@ -2042,7 +2194,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       setPingResult(res);
                       setPingBusy(false);
                     }}
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-black text-amber-400 text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    className="btn-brutal px-4 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     {pingBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                     <span>{isAr ? 'اختبار السرعة الآن' : 'Run Ping Test'}</span>
@@ -2051,10 +2203,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
                 {pingResult && (
                   <div
-                    className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
-                      pingResult.ok
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                        : 'bg-red-50 border-red-200 text-red-900'
+                    className={`p-3 rounded-xl border-2 border-[#111113] text-xs font-black flex items-center justify-between ${
+                      pingResult.ok ? 'bg-emerald-100 text-emerald-950' : 'bg-red-100 text-red-950'
                     }`}
                   >
                     <span>
@@ -2069,15 +2219,15 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 )}
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <span className="text-slate-500 font-bold block">Firebase Project ID</span>
-                    <span dir="ltr" className="font-mono font-bold text-slate-900 block truncate">
+                  <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] space-y-1">
+                    <span className="text-[#111113]/60 font-bold block">Firebase Project ID</span>
+                    <span dir="ltr" className="font-mono font-black text-[#111113] block truncate">
                       {firebaseConfig.projectId}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                    <span className="text-slate-500 font-bold block">Firestore Database ID</span>
-                    <span dir="ltr" className="font-mono font-bold text-slate-900 block truncate">
+                  <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] space-y-1">
+                    <span className="text-[#111113]/60 font-bold block">Firestore Database ID</span>
+                    <span dir="ltr" className="font-mono font-black text-[#111113] block truncate">
                       {firebaseConfig.firestoreDatabaseId}
                     </span>
                   </div>
@@ -2085,16 +2235,16 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               {/* Raw JSON Editor */}
-              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-black text-slate-900">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113]">
                     {isAr ? 'محرر الإعدادات المتقدم (JSON Config)' : 'Advanced JSON Config Editor'}
                   </h3>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => void copyText(rawJsonDraft, 'json')}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold cursor-pointer"
+                      className="btn-brutal px-3 py-1.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer"
                     >
                       {isAr ? 'نسخ JSON' : 'Copy JSON'}
                     </button>
@@ -2121,7 +2271,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                           setJsonError(isAr ? 'صيغة الـ JSON غير صحيحة، راجع الأقواس والفواصل.' : 'Invalid JSON syntax');
                         }
                       }}
-                      className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-amber-400 text-xs font-black cursor-pointer"
+                      className="btn-brutal px-3.5 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer"
                     >
                       {isAr ? 'تطبيق وحفظ JSON' : 'Apply & Save JSON'}
                     </button>
@@ -2129,7 +2279,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
 
                 {jsonError && (
-                  <p className="text-xs font-bold text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  <p className="text-xs font-black text-red-800 bg-red-100 border-2 border-[#111113] rounded-xl px-3 py-2">
                     {jsonError}
                   </p>
                 )}
@@ -2139,7 +2289,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   rows={16}
                   value={rawJsonDraft}
                   onChange={(e) => setRawJsonDraft(e.target.value)}
-                  className="w-full p-3 rounded-xl bg-slate-950 text-emerald-300 font-mono text-xs border border-slate-800 focus:outline-none focus:border-amber-400"
+                  className="w-full p-3.5 rounded-xl bg-[#111113] text-[#FACC15] font-mono text-xs border-2 border-[#111113] focus:outline-none"
                 />
               </div>
             </div>
@@ -2149,10 +2299,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Add Manual Booking Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-2xl my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-black text-slate-900">
+        <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="anim-modal-in w-full max-w-lg bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl my-8">
+            <div className="flex items-center justify-between border-b-2 border-[#111113]/10 pb-3">
+              <h3 className="text-base font-black text-[#111113]">
                 {isAr ? 'إضافة حجز جديد (صلاحية المبرمج)' : 'Create Booking Manually'}
               </h3>
               <button type="button" onClick={() => setIsAddModalOpen(false)} className="p-1 cursor-pointer">
@@ -2163,7 +2313,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             <form onSubmit={handleCreateMasterBooking} className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">
                     {isAr ? 'كود مخصص (اختياري)' : 'Custom 4-Digit Code'}
                   </label>
                   <input
@@ -2173,11 +2323,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     value={addForm.customCode}
                     onChange={(e) => setAddForm({ ...addForm, customCode: toEnglishDigits(e.target.value).replace(/\D/g, '').slice(0, 4) })}
                     placeholder="تلقائي"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-mono font-bold text-center"
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-sm font-mono font-black text-center"
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">
                     {isAr ? 'الاسم بالكامل *' : 'Full Name *'}
                   </label>
                   <input
@@ -2185,7 +2335,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     required
                     value={addForm.fullName}
                     onChange={(e) => setAddForm({ ...addForm, fullName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-sm font-bold text-[#111113]"
                   />
                 </div>
               </div>
@@ -2197,22 +2347,22 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'النوع' : 'Gender'}</label>
                   <select
                     value={addForm.gender}
                     onChange={(e) => setAddForm({ ...addForm, gender: e.target.value as 'male' | 'female' })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                   >
                     <option value="male">{isAr ? 'ولد' : 'Male'}</option>
                     <option value="female">{isAr ? 'بنت' : 'Female'}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'المنطقة' : 'Area'}</label>
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'المنطقة' : 'Area'}</label>
                   <select
                     value={addForm.area}
                     onChange={(e) => setAddForm({ ...addForm, area: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                   >
                     {draft.form.areas.map((a) => (
                       <option key={a.value} value={a.value}>
@@ -2227,20 +2377,22 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
                 {addForm.gender === 'male' && (
-                  <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-black cursor-pointer">
                     <input
                       type="checkbox"
                       checked={addForm.isDeacon}
                       onChange={(e) => setAddForm({ ...addForm, isDeacon: e.target.checked })}
+                      className="w-4 h-4 accent-[#111113]"
                     />
                     <span>{isAr ? 'شماس' : 'Deacon'}</span>
                   </label>
                 )}
-                <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-black cursor-pointer">
                   <input
                     type="checkbox"
                     checked={addForm.checkedIn}
                     onChange={(e) => setAddForm({ ...addForm, checkedIn: e.target.checked })}
+                    className="w-4 h-4 accent-[#111113]"
                   />
                   <span>{isAr ? 'تسجيل حضوره فوراً' : 'Mark checked in'}</span>
                 </label>
@@ -2250,7 +2402,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 <button
                   type="submit"
                   disabled={addBusy}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs cursor-pointer disabled:opacity-60"
+                  className="btn-brutal flex-1 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer disabled:opacity-60"
                 >
                   {addBusy ? <Loader2 className="w-4 h-4 animate-spin inline me-1" /> : null}
                   {isAr ? 'إضافة وحفظ' : 'Create Booking'}
@@ -2258,7 +2410,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#F8F7F4] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
@@ -2270,10 +2422,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Full Override Edit Modal */}
       {editingMasterBooking && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-2xl my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-black text-slate-900">
+        <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="anim-modal-in w-full max-w-lg bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl my-8">
+            <div className="flex items-center justify-between border-b-2 border-[#111113]/10 pb-3">
+              <h3 className="text-base font-black text-[#111113]">
                 {isAr ? `تعديل شامل للحجز #${editingMasterBooking.bookingId}` : `Edit #${editingMasterBooking.bookingId}`}
               </h3>
               <button type="button" onClick={() => setEditingMasterBooking(null)} className="p-1 cursor-pointer">
@@ -2289,33 +2441,33 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'النوع' : 'Gender'}</label>
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'النوع' : 'Gender'}</label>
                   <select
                     value={editMasterForm.gender}
                     onChange={(e) => setEditMasterForm({ ...editMasterForm, gender: e.target.value as 'male' | 'female' })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                   >
                     <option value="male">{isAr ? 'ولد' : 'Male'}</option>
                     <option value="female">{isAr ? 'بنت' : 'Female'}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'الصفة' : 'Type'}</label>
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'الصفة' : 'Type'}</label>
                   <select
                     value={editMasterForm.statusType}
                     onChange={(e) => setEditMasterForm({ ...editMasterForm, statusType: e.target.value as 'student' | 'graduate' })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                   >
                     <option value="student">{isAr ? 'طالب جامعي' : 'Student'}</option>
                     <option value="graduate">{isAr ? 'خريج' : 'Graduate'}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'حالة التذكرة' : 'Status'}</label>
+                  <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'حالة التذكرة' : 'Status'}</label>
                   <select
                     value={editMasterForm.status}
                     onChange={(e) => setEditMasterForm({ ...editMasterForm, status: e.target.value as 'confirmed' | 'cancelled' })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                   >
                     <option value="confirmed">{isAr ? 'مؤكد' : 'Confirmed'}</option>
                     <option value="cancelled">{isAr ? 'ملغي' : 'Cancelled'}</option>
@@ -2324,11 +2476,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">{isAr ? 'المنطقة' : 'Area'}</label>
+                <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{isAr ? 'المنطقة' : 'Area'}</label>
                 <select
                   value={editMasterForm.area}
                   onChange={(e) => setEditMasterForm({ ...editMasterForm, area: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:outline-none text-xs font-black text-[#111113]"
                 >
                   {draft.form.areas.map((a) => (
                     <option key={a.value} value={a.value}>
@@ -2342,20 +2494,22 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
                 {editMasterForm.gender === 'male' && (
-                  <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-xs font-black cursor-pointer">
                     <input
                       type="checkbox"
                       checked={editMasterForm.isDeacon}
                       onChange={(e) => setEditMasterForm({ ...editMasterForm, isDeacon: e.target.checked })}
+                      className="w-4 h-4 accent-[#111113]"
                     />
                     <span>{isAr ? 'شماس' : 'Deacon'}</span>
                   </label>
                 )}
-                <label className="inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                <label className="inline-flex items-center gap-2 text-xs font-black cursor-pointer">
                   <input
                     type="checkbox"
                     checked={editMasterForm.checkedIn}
                     onChange={(e) => setEditMasterForm({ ...editMasterForm, checkedIn: e.target.checked })}
+                    className="w-4 h-4 accent-[#111113]"
                   />
                   <span>{isAr ? 'حضر الحفلة (Checked In)' : 'Checked In'}</span>
                 </label>
@@ -2365,7 +2519,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 <button
                   type="submit"
                   disabled={editMasterBusy}
-                  className="flex-1 py-2.5 rounded-xl bg-slate-900 hover:bg-black text-amber-400 font-black text-xs cursor-pointer disabled:opacity-60"
+                  className="btn-brutal flex-1 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer disabled:opacity-60"
                 >
                   {editMasterBusy ? <Loader2 className="w-4 h-4 animate-spin inline me-1" /> : null}
                   {isAr ? 'حفظ التعديلات' : 'Save Changes'}
@@ -2373,7 +2527,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingMasterBooking(null)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#F8F7F4] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
                 >
                   {isAr ? 'إلغاء' : 'Cancel'}
                 </button>
@@ -2385,8 +2539,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Confirm Bulk Action Modal */}
       {bulkActionModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-2xl">
+        <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="anim-modal-in w-full max-w-md bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl">
             <h3 className="text-base font-black text-red-700 flex items-center gap-2">
               <AlertTriangle className="w-5 h-5" />
               <span>
@@ -2400,7 +2554,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
             {bulkActionModal === 'wipe-all' ? (
               <div className="space-y-3">
-                <p className="text-xs font-bold text-slate-600">
+                <p className="text-xs font-bold text-[#111113]/75">
                   {isAr ? 'سيتم حذف جميع بيانات المسجلين نهائياً! اكتب كلمة DELETE للتأكيد:' : 'Type DELETE to confirm wiping all bookings:'}
                 </p>
                 <input
@@ -2409,11 +2563,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   value={wipeConfirmWord}
                   onChange={(e) => setWipeConfirmWord(e.target.value)}
                   placeholder="DELETE"
-                  className="w-full px-3 py-2.5 rounded-xl bg-red-50 border border-red-300 text-center font-mono font-black text-sm text-red-800"
+                  className="w-full px-3 py-2.5 rounded-xl bg-red-100 border-2 border-[#111113] text-center font-mono font-black text-sm text-red-900"
                 />
               </div>
             ) : (
-              <p className="text-xs font-bold text-slate-600">
+              <p className="text-xs font-bold text-[#111113]/75">
                 {bulkActionModal === 'reset-checkins'
                   ? isAr ? 'سيتم إعادة ضبط حالة الحضور للجميع إلى "لم يحضر".' : 'All checked-in flags will be cleared.'
                   : isAr ? 'سيتم حذف كل الحجوزات الملغاة نهائياً.' : 'Cancelled bookings will be permanently deleted.'}
@@ -2425,7 +2579,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 type="button"
                 disabled={bulkBusy || (bulkActionModal === 'wipe-all' && wipeConfirmWord.trim().toUpperCase() !== 'DELETE')}
                 onClick={() => void handleExecuteBulkAction()}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs cursor-pointer disabled:opacity-40"
+                className="btn-brutal flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer disabled:opacity-40"
               >
                 {bulkBusy ? <Loader2 className="w-4 h-4 animate-spin inline me-1" /> : null}
                 {isAr ? 'تأكيد التنفيذ' : 'Confirm'}
@@ -2433,7 +2587,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <button
                 type="button"
                 onClick={() => setBulkActionModal(null)}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                className="btn-brutal px-4 py-2.5 rounded-xl bg-[#F8F7F4] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
@@ -2444,12 +2598,12 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
       {/* Confirm Reset Config Defaults Modal */}
       {confirmResetOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-white border border-slate-200 rounded-2xl p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-black text-slate-900">
+        <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="anim-modal-in w-full max-w-sm bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl">
+            <h3 className="text-base font-black text-[#111113]">
               {isAr ? 'استعادة الإعدادات الافتراضية؟' : 'Reset All Settings to Defaults?'}
             </h3>
-            <p className="text-xs font-bold text-slate-600">
+            <p className="text-xs font-bold text-[#111113]/75">
               {isAr ? 'سيعود كل النص والألوان وإعدادات الماسح للوضع الافتراضي.' : 'All site texts, theme, and portal controls will be reset.'}
             </p>
             <div className="flex gap-2">
@@ -2457,14 +2611,14 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 type="button"
                 disabled={savingConfig}
                 onClick={() => void handleResetDefaults()}
-                className="flex-1 py-2.5 rounded-xl bg-slate-900 text-amber-400 font-black text-xs cursor-pointer"
+                className="btn-brutal flex-1 py-2.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
               >
                 {isAr ? 'استعادة الآن' : 'Reset Now'}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmResetOpen(false)}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
+                className="btn-brutal px-4 py-2.5 rounded-xl bg-[#F8F7F4] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
               </button>
@@ -2472,11 +2626,25 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Matching Warm Footer Bar */}
+      <footer className="bg-[#EFECE6] text-[#111113] border-t-2 border-[#111113] py-4 sm:py-5 px-4 sm:px-8 mt-auto">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs font-bold text-[#111113]/80">
+            {isAr ? draft.site.copyrightTextAr : draft.site.copyrightTextEn}
+          </p>
+          <p className="text-xs font-black text-[#111113] flex items-center gap-1.5">
+            <span className="text-[#CA8A04]">✦</span>
+            <span>{isAr ? `لوحة المبرمج · ${draft.site.developerCreditNameAr}` : `Developer Portal · ${draft.site.developerCreditNameEn}`}</span>
+            <span className="text-[#CA8A04]">✦</span>
+          </p>
+        </div>
+      </footer>
     </div>
   );
 };
 
-/* Clean Reusable Developer Console Subcomponents */
+/* Neo-Brutalist Reusable Subcomponents (Matching Public Booking Site) */
 const StatCard: React.FC<{
   label: string;
   value: number | string;
@@ -2487,16 +2655,16 @@ const StatCard: React.FC<{
     tone === 'emerald'
       ? 'text-emerald-700'
       : tone === 'amber'
-      ? 'text-amber-700'
+      ? 'text-[#CA8A04]'
       : tone === 'red'
       ? 'text-red-700'
-      : 'text-slate-900';
+      : 'text-[#111113]';
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-3.5 space-y-1">
-      <p className="text-[11px] font-bold text-slate-500 truncate">{label}</p>
+    <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal-sm p-3.5 space-y-1 hover:-translate-y-0.5 transition-transform duration-200">
+      <p className="text-[11px] font-black text-[#111113]/65 truncate">{label}</p>
       <div className="flex items-baseline gap-1.5">
-        <span className={`text-2xl font-black tabular-nums ${toneClass}`}>{value}</span>
-        {sub && <span className="text-[11px] font-bold text-slate-400 tabular-nums">{sub}</span>}
+        <span className={`anim-tick text-2xl font-black tabular-nums ${toneClass}`}>{value}</span>
+        {sub && <span className="text-[11px] font-black text-[#111113]/50 tabular-nums">{sub}</span>}
       </div>
     </div>
   );
@@ -2512,24 +2680,24 @@ const SwitchTile: React.FC<{
   <button
     type="button"
     onClick={() => onChange(!checked)}
-    className={`p-3.5 rounded-xl border text-start flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+    className={`p-3.5 rounded-2xl border-2 border-[#111113] text-start flex items-center justify-between gap-3 transition-all cursor-pointer ${
       checked
         ? dangerIfOn
-          ? 'bg-red-50 border-red-300'
-          : 'bg-emerald-50/70 border-emerald-300'
-        : 'bg-slate-50 border-slate-200'
+          ? 'bg-red-100 shadow-brutal-sm'
+          : 'bg-[#FACC15]/25 shadow-brutal-sm'
+        : 'bg-[#F8F7F4] hover:bg-[#EFECE6]'
     }`}
   >
     <div className="min-w-0">
-      <p className="text-xs font-black text-slate-900 truncate">{title}</p>
-      <p className="text-[11px] text-slate-500 truncate mt-0.5">{desc}</p>
+      <p className="text-xs font-black text-[#111113] truncate">{title}</p>
+      <p className="text-[11px] font-semibold text-[#111113]/65 truncate mt-0.5">{desc}</p>
     </div>
     <span
-      className={`w-10 h-6 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
-        checked ? (dangerIfOn ? 'bg-red-600 justify-end' : 'bg-emerald-600 justify-end') : 'bg-slate-300 justify-start'
+      className={`w-11 h-6 rounded-full border-2 border-[#111113] p-0.5 transition-colors shrink-0 flex items-center ${
+        checked ? (dangerIfOn ? 'bg-red-600 justify-end' : 'bg-[#FACC15] justify-end') : 'bg-[#EFECE6] justify-start'
       }`}
     >
-      <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+      <span className="w-4 h-4 rounded-full bg-[#111113]" />
     </span>
   </button>
 );
@@ -2542,13 +2710,13 @@ const FieldInput: React.FC<{
   type?: string;
 }> = ({ label, value, onChange, dir, type = 'text' }) => (
   <div>
-    <label className="block text-xs font-bold text-slate-700 mb-1">{label}</label>
+    <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{label}</label>
     <input
       type={type}
       dir={dir}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:border-slate-900 focus:bg-white focus:outline-none text-xs sm:text-sm font-semibold text-slate-900"
+      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:bg-white focus:outline-none text-xs sm:text-sm font-bold text-[#111113] transition-colors"
     />
   </div>
 );
@@ -2561,19 +2729,19 @@ const PasswordInput: React.FC<{
   onChange: (val: string) => void;
 }> = ({ label, value, show, onToggle, onChange }) => (
   <div>
-    <label className="block text-xs font-bold text-slate-700 mb-1">{label}</label>
+    <label className="block text-xs font-black text-[#111113]/80 mb-1.5">{label}</label>
     <div className="relative">
       <input
         type={show ? 'text' : 'password'}
         dir="ltr"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full ps-3 pe-9 py-2 rounded-xl bg-slate-50 border border-slate-200 focus:border-slate-900 focus:bg-white focus:outline-none text-sm font-mono font-bold text-slate-900"
+        className="w-full ps-3.5 pe-9 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:bg-white focus:outline-none text-sm font-mono font-black text-[#111113] transition-colors"
       />
       <button
         type="button"
         onClick={onToggle}
-        className="absolute top-1/2 -translate-y-1/2 end-2.5 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+        className="absolute top-1/2 -translate-y-1/2 end-2.5 p-1 text-[#111113]/55 hover:text-[#111113] cursor-pointer"
       >
         {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
       </button>
