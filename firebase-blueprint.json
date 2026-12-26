@@ -1,0 +1,167 @@
+{
+  "entities": {
+    "Booking": {
+      "title": "Booking",
+      "description": "Single personal ticket reservation for Archangel Raphael Church Feast Celebration 2027, keyed by a unique 4-digit English numeric lookup code.",
+      "type": "object",
+      "properties": {
+        "bookingId": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$",
+          "minLength": 4,
+          "maxLength": 4,
+          "description": "Unique 4-digit English numeric lookup code (كود التعريف)."
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Event identifier."
+        },
+        "eventTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Arabic event title."
+        },
+        "eventTitleEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "English event title."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Event date display string."
+        },
+        "time": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Event start time display string."
+        },
+        "venue": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Arabic venue name."
+        },
+        "venueEn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "English venue name."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Attendee full name."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 25,
+          "description": "Primary mobile number."
+        },
+        "secondaryPhone": {
+          "type": "string",
+          "maxLength": 25,
+          "description": "Optional secondary mobile or WhatsApp number."
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female"],
+          "description": "Attendee gender."
+        },
+        "isDeacon": {
+          "type": "boolean",
+          "description": "Whether a male attendee is a deacon (always false for female)."
+        },
+        "area": {
+          "type": "string",
+          "enum": [
+            "الملكة",
+            "أبو زيد",
+            "ترعة عبد العال",
+            "التقسيم والشوربجي والعشرين",
+            "منطقة خارجهم"
+          ],
+          "description": "Selected neighborhood area."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240,
+          "description": "Detailed street address."
+        },
+        "age": {
+          "type": "string",
+          "pattern": "^[0-9]{1,2}$",
+          "minLength": 1,
+          "maxLength": 2,
+          "description": "Attendee age in years (10-99)."
+        },
+        "statusType": {
+          "type": "string",
+          "enum": ["student", "graduate"],
+          "description": "University student or graduate."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["confirmed", "cancelled"],
+          "description": "Reservation status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-update timestamp."
+        },
+        "checkedIn": {
+          "type": "boolean",
+          "description": "Whether the attendee has checked in at the event entrance."
+        },
+        "checkedInAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the attendee was checked in."
+        }
+      },
+      "required": [
+        "bookingId",
+        "eventId",
+        "eventTitle",
+        "eventTitleEn",
+        "date",
+        "time",
+        "venue",
+        "venueEn",
+        "fullName",
+        "phone",
+        "secondaryPhone",
+        "gender",
+        "isDeacon",
+        "area",
+        "address",
+        "age",
+        "statusType",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Stores each personal feast reservation keyed by its unique 4-digit English numeric lookup code. Direct get by exact code is public; listing, check-in toggles, and deletion are strictly restricted to the verified admin account."
+    }
+  }
+}
