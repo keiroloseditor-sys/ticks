@@ -283,8 +283,7 @@ export default function App() {
         }}
         lang={lang}
       />
-      {/* Animated Toast Notifications */}
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} isAr={lang === 'ar'} />
+
     </div>
     </ErrorBoundary>
   );

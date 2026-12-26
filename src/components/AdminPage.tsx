@@ -1,36 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  User,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signOut,
-} from 'firebase/auth';
 import jsQR from 'jsqr';
 import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Camera,
-  CameraOff,
   Check,
   CheckCircle2,
   Link2,
   Loader2,
   Lock,
   LogOut,
-  MapPin,
-  Phone,
   QrCode,
   RefreshCw,
   Search,
-  ShieldAlert,
   Trash2,
-  Undo2,
   Users,
   X,
 } from 'lucide-react';
-import { auth } from '../firebase';
 import { Booking, EventItem, Language } from '../types';
 import {
   deleteBookingInDb,
@@ -39,9 +26,7 @@ import {
   setBookingCheckInInDb,
 } from '../services/bookingsDb';
 
-const ADMIN_EMAIL = 'keiroloseditor@gmail.com';
-const ADMIN_LOGIN_EMAIL = 'admin@raphael2027.com';
-const ADMIN_UID = 'SnEr5R57b3N5RvNtapVTcKvAe3h2';
+const ADMIN_PASSWORD = '123456';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -72,31 +57,6 @@ function formatTime(iso?: string, isAr = true): string {
   }
 }
 
-function formatDateTime(iso?: string, isAr = true): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  try {
-    return date.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return date.toISOString().slice(0, 16).replace('T', ' ');
-  }
-}
-
-function isAuthorizedAdmin(user: User | null): boolean {
-  if (!user) return false;
-  if (user.uid === ADMIN_UID) return true;
-  return Boolean(
-    user.emailVerified &&
-      user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-  );
-}
-
 interface AdminPageProps {
   event: EventItem;
   onClose: () => void;
@@ -109,12 +69,13 @@ type AttendanceFilter = 'all' | 'checked-in' | 'pending';
 export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) => {
   const isAr = lang === 'ar';
 
-  // Auth state
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState('');
+  // Auth state with password 123456
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
+    return sessionStorage.getItem('tazkarti_admin_auth') === 'true';
+  });
   const [loginPassword, setLoginPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState<AdminTab>('list');
@@ -152,8 +113,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   const lastScanRef = useRef<number>(0);
   const bannerTimerRef = useRef<number | null>(null);
 
-  const isAdmin = isAuthorizedAdmin(user);
-
   const showBanner = useCallback(
     (type: 'success' | 'warning' | 'error', text: string) => {
       setActionBanner({ type, text });
@@ -167,18 +126,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    const unsub = onAuthStateChanged(auth, (u) => {
-      setUser(u);
-      setAuthReady(true);
-    });
     return () => {
-      unsub();
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     };
   }, []);
 
   const fetchAllBookings = useCallback(async () => {
-    if (!isAuthorizedAdmin(auth.currentUser)) return;
+    if (!isAdminAuthenticated) return;
     setLoadingList(true);
     setListError('');
     try {
@@ -188,19 +142,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       console.error(err);
       setListError(
         isAr
-          ? 'تعذر تحميل قائمة المسجلين دلوقتي. تأكد من الاتصال وحاول تاني.'
-          : 'Could not load registrations right now. Check connection and retry.'
+          ? 'تعذر تحميل قائمة المسجلين من قاعدة البيانات. تأكد من الاتصال وحاول تاني.'
+          : 'Could not load registrations from database. Check connection and retry.'
       );
     } finally {
       setLoadingList(false);
     }
-  }, [event, isAr]);
+  }, [event, isAr, isAdminAuthenticated]);
 
   useEffect(() => {
-    if (authReady && isAdmin) {
+    if (isAdminAuthenticated) {
       void fetchAllBookings();
     }
-  }, [authReady, isAdmin, fetchAllBookings]);
+  }, [isAdminAuthenticated, fetchAllBookings]);
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -230,7 +184,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       setScannedResult(null);
 
       try {
-        // First check cached list for instant response; fall back to Firestore for newly registered guests
         let matched = bookings.find((b) => b.bookingId === cleaned) || null;
         if (!matched) {
           matched = await getBookingByCode(cleaned, event);
@@ -460,7 +413,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   }, [cameraActive, scanFrame]);
 
   useEffect(() => {
-    if (activeTab === 'scanner' && isAdmin) {
+    if (activeTab === 'scanner' && isAdminAuthenticated) {
       void startCamera();
     } else {
       stopCamera();
@@ -468,55 +421,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     return () => {
       stopCamera();
     };
-  }, [activeTab, isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeTab, isAdminAuthenticated, startCamera, stopCamera]);
 
-  const handlePasswordSignIn = async (e: React.FormEvent) => {
+  const handlePasswordSignIn = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
-    if (!loginPassword) {
-      setAuthError(
-        isAr ? 'اكتب كلمة المرور أولاً.' : 'Please enter the password.'
-      );
+    const cleaned = loginPassword.trim();
+    if (!cleaned) {
+      setAuthError(isAr ? 'اكتب كلمة المرور أولاً (123456).' : 'Please enter the password (123456).');
       return;
     }
 
     setAuthLoading(true);
-    try {
-      await signInWithEmailAndPassword(auth, ADMIN_LOGIN_EMAIL, loginPassword);
-      setLoginPassword('');
-    } catch (err: unknown) {
-      console.error('Admin password sign-in error:', err);
-      const code =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      if (code === 'auth/operation-not-allowed') {
-        setAuthError(
-          isAr
-            ? 'الدخول بالباسورد غير مفعّل بعد. فعّل Email/Password من Firebase Console أولاً.'
-            : 'Password sign-in is not enabled yet in Firebase Console.'
-        );
-      } else if (code === 'auth/too-many-requests') {
-        setAuthError(
-          isAr
-            ? 'محاولات دخول كثيرة. انتظر قليلاً وحاول تاني.'
-            : 'Too many attempts. Please wait and try again.'
-        );
+    setTimeout(() => {
+      if (cleaned === ADMIN_PASSWORD) {
+        sessionStorage.setItem('tazkarti_admin_auth', 'true');
+        setIsAdminAuthenticated(true);
+        setLoginPassword('');
       } else {
-        setAuthError(
-          isAr
-            ? 'كلمة المرور غير صحيحة.'
-            : 'Incorrect password.'
-        );
+        setAuthError(isAr ? 'كلمة المرور غير صحيحة. الباسورد هو 123456' : 'Incorrect password. Password is 123456');
       }
-    } finally {
       setAuthLoading(false);
-    }
+    }, 300);
   };
 
-  const handleSignOut = async () => {
+  const handleSignOut = () => {
     stopCamera();
-    await signOut(auth);
+    sessionStorage.removeItem('tazkarti_admin_auth');
+    setIsAdminAuthenticated(false);
     setBookings([]);
     setScannedResult(null);
   };
@@ -534,7 +466,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     }
   };
 
-  // Summary stats
   const stats = useMemo(() => {
     const total = bookings.length;
     const confirmed = bookings.filter((b) => b.status === 'confirmed');
@@ -545,7 +476,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     const deacons = bookings.filter((b) => b.attendee.isDeacon).length;
     const students = bookings.filter((b) => b.attendee.statusType === 'student').length;
     const graduates = bookings.filter((b) => b.attendee.statusType === 'graduate').length;
-    const percent = total > 0 ? Math.round((checkedIn.length / total) * 100) : 0;
 
     return {
       total,
@@ -557,7 +487,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       deacons,
       students,
       graduates,
-      percent,
     };
   }, [bookings]);
 
@@ -587,30 +516,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       });
   }, [bookings]);
 
-  // --- Auth Gate Screens ---
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#EFECE6] flex items-center justify-center p-6">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-[#111113]" />
-          <p className="text-sm font-bold text-[#111113]/70">
-            {isAr ? 'جاري التحقق...' : 'Checking access...'}
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user || !isAdmin) {
+  // Auth Gate Screen
+  if (!isAdminAuthenticated) {
     return (
       <div className="min-h-screen bg-[#EFECE6] flex flex-col items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md bg-white border-2 border-[#111113] rounded-3xl shadow-[6px_6px_0px_#111113] p-6 sm:p-8 text-center space-y-6">
           <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center">
-            {user && !isAdmin ? (
-              <ShieldAlert className="w-8 h-8 text-[#111113]" />
-            ) : (
-              <Users className="w-8 h-8 text-[#111113]" />
-            )}
+            <Lock className="w-8 h-8 text-[#111113]" />
           </div>
 
           <div className="space-y-2">
@@ -618,13 +530,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               {isAr ? 'لوحة التحكم · حفلة العيد 2027' : 'Admin Control Panel'}
             </h1>
             <p className="text-sm font-semibold text-[#111113]/70 leading-relaxed">
-              {user && !isAdmin
-                ? isAr
-                  ? `الحساب (${user.email}) مش مصرح له بفتح بيانات المسجلين. سجّل بحساب الأدمن المعتمد.`
-                  : `Account (${user.email}) is not authorized for the admin panel.`
-                : isAr
-                ? 'اكتب كلمة المرور للدخول إلى لوحة التحكم وماسح الـ QR يوم الحفلة.'
-                : 'Enter the password to open the control panel and QR scanner.'}
+              {isAr
+                ? 'اكتب كلمة المرور (123456) للدخول إلى لوحة التحكم وماسح الـ QR الخاص بالحضور.'
+                : 'Enter password (123456) to access the control panel and QR attendance scanner.'}
             </p>
           </div>
 
@@ -635,59 +543,45 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             </div>
           )}
 
-          <div className="space-y-4">
-            {!user ? (
-              <form onSubmit={handlePasswordSignIn} className="space-y-3 text-start">
-                <div>
-                  <label className="block text-xs font-extrabold text-[#111113]/75 mb-1.5">
-                    {isAr ? 'كلمة المرور' : 'Password'}
-                  </label>
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••••••"
-                    dir="ltr"
-                    autoFocus
-                    className="w-full px-4 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-base font-bold text-center tracking-widest"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full py-3.5 px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[2px_2px_0px_#111113] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {authLoading ? (
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                  ) : (
-                    <Lock className="w-4 h-4" />
-                  )}
-                  <span>
-                    {isAr ? 'دخول للوحة التحكم' : 'Enter Control Panel'}
-                  </span>
-                </button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="w-full py-3.5 px-5 rounded-xl bg-[#111113] text-white font-black text-sm border-2 border-[#111113] hover:bg-[#111113]/90 transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>{isAr ? 'تسجيل الخروج' : 'Sign Out'}</span>
-              </button>
-            )}
+          <form onSubmit={handlePasswordSignIn} className="space-y-4 text-start">
+            <div>
+              <label className="block text-xs font-extrabold text-[#111113]/75 mb-1.5">
+                {isAr ? 'كلمة المرور (الباسورد)' : 'Password'}
+              </label>
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="123456"
+                dir="ltr"
+                autoFocus
+                className="w-full px-4 py-3.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-lg font-black text-center tracking-widest text-[#111113]"
+              />
+            </div>
 
             <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-2.5 px-4 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-bold text-xs border border-[#111113]/20 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-3.5 px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[2px_2px_0px_#111113] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
-              <span>{isAr ? 'الرجوع لصفحة الحجز' : 'Back to Booking Site'}</span>
+              {authLoading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              <span>{isAr ? 'دخول لوحة التحكم' : 'Enter Control Panel'}</span>
             </button>
-          </div>
+          </form>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 px-4 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-bold text-xs border border-[#111113]/20 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+            <span>{isAr ? 'الرجوع للموقع' : 'Back to Website'}</span>
+          </button>
         </div>
       </div>
     );
@@ -704,7 +598,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             </div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-black leading-tight truncate">
-                {isAr ? 'لوحة التحكم' : 'Control Panel'}
+                {isAr ? 'لوحة التحكم (قاعدة بيانات خارجية)' : 'Control Panel (External Cloud SQL)'}
               </h1>
               <p className="text-[11px] sm:text-xs font-semibold text-white/70 truncate">
                 {isAr
@@ -727,13 +621,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                 <Link2 className="w-3.5 h-3.5" />
               )}
               <span className="hidden sm:inline">
-                {copiedLink
-                  ? isAr
-                    ? 'تم النسخ'
-                    : 'Copied'
-                  : isAr
-                  ? 'نسخ اللينك'
-                  : 'Copy Link'}
+                {copiedLink ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ اللينك' : 'Copy Link')}
               </span>
             </button>
 
@@ -750,15 +638,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               type="button"
               onClick={handleSignOut}
               className="p-2 rounded-lg bg-white/10 hover:bg-red-500/80 text-white transition-colors cursor-pointer"
-              title={isAr ? 'تسجيل الخروج' : 'Sign out'}
-              aria-label={isAr ? 'تسجيل الخروج' : 'Sign out'}
+              title={isAr ? 'قفل لوحة التحكم' : 'Lock Control Panel'}
+              aria-label={isAr ? 'قفل لوحة التحكم' : 'Lock Control Panel'}
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Prominent 2-page switcher right at the top */}
+        {/* Tab switcher */}
         <div className="bg-[#1B1B1F] border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
             <button
@@ -955,12 +843,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               </div>
             )}
 
-            {/* Loading State */}
+            {/* Loading or Empty State */}
             {loadingList && bookings.length === 0 ? (
               <div className="bg-white border-2 border-[#111113] rounded-2xl p-12 text-center space-y-3">
                 <Loader2 className="w-8 h-8 animate-spin mx-auto text-[#111113]" />
                 <p className="text-sm font-bold text-[#111113]/70">
-                  {isAr ? 'جاري تحميل بيانات المسجلين...' : 'Loading registrations...'}
+                  {isAr ? 'جاري تحميل بيانات المسجلين من قاعدة البيانات...' : 'Loading registrations from database...'}
                 </p>
               </div>
             ) : filteredBookings.length === 0 ? (
@@ -1029,11 +917,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                                 <div dir="ltr" className="text-start">
                                   {b.attendee.phone}
                                 </div>
-                                {b.attendee.secondaryPhone && (
-                                  <div dir="ltr" className="text-start text-[#111113]/55 mt-0.5">
-                                    {b.attendee.secondaryPhone}
-                                  </div>
-                                )}
                               </td>
                               <td className="py-3 px-4 text-xs font-bold">
                                 {b.attendee.gender === 'male'
@@ -1085,7 +968,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                                   </span>
                                 )}
                               </td>
-                              <td className="py-3 px-4">
+                              <td className="py-3 px-4 text-center">
                                 <div className="flex items-center justify-center gap-1.5">
                                   <button
                                     type="button"
@@ -1096,15 +979,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                                         ? 'bg-white border-emerald-600 text-emerald-800 hover:bg-emerald-50'
                                         : 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
                                     }`}
-                                    title={b.checkedIn ? 'إلغاء تسجيل الحضور' : 'تسجيل حضور'}
                                   >
-                                    {b.checkedIn
-                                      ? isAr
-                                        ? 'تراجع'
-                                        : 'Undo'
-                                      : isAr
-                                      ? 'حضر'
-                                      : 'Check In'}
+                                    {b.checkedIn ? (isAr ? 'تراجع' : 'Undo') : (isAr ? 'حضر' : 'Check In')}
                                   </button>
 
                                   <button
@@ -1112,10 +988,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                                     disabled={isBusy}
                                     onClick={() => setPendingDelete(b)}
                                     className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 transition-colors cursor-pointer disabled:opacity-50"
-                                    title={isAr ? 'حذف التسجيل' : 'Delete booking'}
-                                    aria-label={isAr ? 'حذف التسجيل' : 'Delete booking'}
+                                    title={isAr ? 'حذف' : 'Delete'}
                                   >
-                                    <Trash2 className="w-4 h-4" />
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
                               </td>
@@ -1127,117 +1002,77 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   </div>
                 </div>
 
-                {/* Mobile Cards */}
-                <div className="grid grid-cols-1 gap-3 lg:hidden">
-                  {filteredBookings.map((b, idx) => {
+                {/* Mobile Card List */}
+                <div className="lg:hidden space-y-3">
+                  {filteredBookings.map((b) => {
                     const isBusy = busyCode === b.bookingId;
                     return (
-                      <article
+                      <div
                         key={b.bookingId}
-                        className={`rounded-2xl border-2 p-4 space-y-3 ${
-                          b.checkedIn
-                            ? 'bg-emerald-50/70 border-emerald-700 shadow-[3px_3px_0px_#047857]'
-                            : 'bg-white border-[#111113] shadow-[3px_3px_0px_#111113]'
+                        className={`bg-white border-2 border-[#111113] rounded-2xl p-4 shadow-[3px_3px_0px_#111113] space-y-3 ${
+                          b.checkedIn ? 'border-emerald-600 bg-emerald-50/30' : ''
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="text-[11px] font-bold text-[#111113]/45 tabular-nums">
-                                #{idx + 1}
-                              </span>
-                              <h3 className="font-black text-base text-[#111113] truncate">
-                                {b.attendee.fullName}
-                              </h3>
-                            </div>
-                            <p className="text-xs font-bold text-[#111113]/65 mt-0.5">
-                              {b.attendee.gender === 'male'
-                                ? b.attendee.isDeacon
-                                  ? isAr
-                                    ? 'ولد · شماس'
-                                    : 'Male · Deacon'
-                                  : isAr
-                                  ? 'ولد'
-                                  : 'Male'
-                                : isAr
-                                ? 'بنت'
-                                : 'Female'}{' '}
-                              · {b.attendee.age || '—'} {isAr ? 'سنة' : 'yrs'} ·{' '}
-                              {b.attendee.statusType === 'graduate'
-                                ? isAr
-                                  ? 'خريج'
-                                  : 'Graduate'
-                                : isAr
-                                ? 'طالب جامعي'
-                                : 'Student'}
-                            </p>
-                          </div>
+                        <div className="flex items-center justify-between gap-2">
                           <span
                             dir="ltr"
-                            className="px-2.5 py-1 rounded-lg bg-[#FACC15] border-2 border-[#111113] font-mono font-black text-sm text-[#111113] shrink-0"
+                            className="px-2.5 py-1 rounded-lg bg-[#FACC15] border border-[#111113] font-mono font-black text-xs text-[#111113]"
                           >
                             {b.bookingId}
                           </span>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-1.5 text-xs font-semibold text-[#111113]/85 pt-2 border-t border-[#111113]/10">
-                          <div className="flex items-center gap-2">
-                            <Phone className="w-3.5 h-3.5 text-[#111113]/50 shrink-0" />
-                            <span dir="ltr">{b.attendee.phone}</span>
-                            {b.attendee.secondaryPhone && (
-                              <span dir="ltr" className="text-[#111113]/55">
-                                / {b.attendee.secondaryPhone}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-start gap-2">
-                            <MapPin className="w-3.5 h-3.5 text-[#111113]/50 shrink-0 mt-0.5" />
-                            <span>
-                              <strong>{b.attendee.area || '—'}</strong>
-                              {b.attendee.address ? ` — ${b.attendee.address}` : ''}
+                          {b.checkedIn ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-black">
+                              <Check className="w-3 h-3" />
+                              {isAr ? 'حضر' : 'Checked In'}
                             </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-md bg-[#EFECE6] text-[#111113]/65 text-[11px] font-bold">
+                              {isAr ? 'لسه' : 'Pending'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <h3 className="font-black text-base text-[#111113]">{b.attendee.fullName}</h3>
+                          <p className="text-xs font-bold text-[#111113]/70">
+                            {b.attendee.gender === 'male' ? (b.attendee.isDeacon ? (isAr ? 'ولد · شماس' : 'Male · Deacon') : (isAr ? 'ولد' : 'Male')) : (isAr ? 'بنت' : 'Female')} · {b.attendee.age} {isAr ? 'سنة' : 'yrs'} · {b.attendee.area}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-2 border-t border-[#111113]/10 gap-2">
+                          <a
+                            href={`tel:${b.attendee.phone}`}
+                            dir="ltr"
+                            className="text-xs font-bold text-blue-700 underline"
+                          >
+                            {b.attendee.phone}
+                          </a>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleCheckIn(b, !b.checkedIn)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-black border transition-colors cursor-pointer disabled:opacity-50 ${
+                                b.checkedIn
+                                  ? 'bg-white border-emerald-600 text-emerald-800'
+                                  : 'bg-emerald-600 border-emerald-700 text-white'
+                              }`}
+                            >
+                              {b.checkedIn ? (isAr ? 'تراجع' : 'Undo') : (isAr ? 'حضر' : 'Check In')}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setPendingDelete(b)}
+                              className="p-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
-
-                        <div className="flex items-center gap-2 pt-1">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleCheckIn(b, !b.checkedIn)}
-                            className={`flex-1 py-2.5 px-3 rounded-xl text-xs font-black border-2 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                              b.checkedIn
-                                ? 'bg-white border-emerald-700 text-emerald-800'
-                                : 'bg-emerald-600 border-emerald-800 text-white'
-                            }`}
-                          >
-                            {b.checkedIn ? (
-                              <>
-                                <Undo2 className="w-3.5 h-3.5" />
-                                <span>
-                                  {isAr
-                                    ? `حضر (${formatTime(b.checkedInAt, true)}) · تراجع`
-                                    : `Checked in · Undo`}
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <Check className="w-4 h-4" />
-                                <span>{isAr ? 'تسجيل حضور' : 'Check In'}</span>
-                              </>
-                            )}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setPendingDelete(b)}
-                            className="py-2.5 px-3.5 rounded-xl bg-red-50 hover:bg-red-600 text-red-700 hover:text-white border-2 border-red-300 hover:border-red-700 transition-colors cursor-pointer disabled:opacity-50"
-                            aria-label={isAr ? 'حذف التسجيل' : 'Delete'}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </article>
+                      </div>
                     );
                   })}
                 </div>
@@ -1245,406 +1080,236 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             )}
           </>
         ) : (
-          /* --- Event-Day Live QR Scanner Tab --- */
-          <div className="max-w-2xl mx-auto space-y-5">
-            {/* Live Attendance Counter */}
-            <section className="bg-[#111113] text-white rounded-3xl border-2 border-[#111113] shadow-[5px_5px_0px_#FACC15] p-5 space-y-3">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-extrabold text-[#FACC15]">
-                    {isAr ? 'يوم الحفلة · عداد الحضور المباشر' : 'Event Day · Live Attendance'}
-                  </p>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-4xl font-black tabular-nums text-white">
-                      {stats.checkedInCount}
-                    </span>
-                    <span className="text-sm font-bold text-white/70">
-                      {isAr ? `من إجمالي ${stats.total} مسجل` : `of ${stats.total} registered`}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-center px-3.5 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-400/50">
-                  <p className="text-2xl font-black tabular-nums text-emerald-300">
-                    {stats.percent}%
-                  </p>
-                  <p className="text-[10px] font-bold text-emerald-200/80">
-                    {isAr ? 'نسبة الحضور' : 'Arrived'}
-                  </p>
-                </div>
-              </div>
+          /* Scanner Tab */
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="bg-white border-2 border-[#111113] rounded-3xl p-6 shadow-[6px_6px_0px_#111113] space-y-4 text-center">
+              <h2 className="text-xl font-black text-[#111113]">
+                {isAr ? 'ماسح الـ QR السريع' : 'Fast QR Scanner'}
+              </h2>
+              <p className="text-xs font-semibold text-[#111113]/70">
+                {isAr
+                  ? 'وجّه كاميرا الهاتف نحو كود QR الموجود في تذكرة الحاضر لتسجيل حضوره فوراً.'
+                  : 'Point camera at attendee QR ticket to check them in instantly.'}
+              </p>
 
-              <div className="h-2.5 w-full rounded-full bg-white/15 overflow-hidden">
-                <div
-                  className="h-full bg-[#FACC15] transition-all duration-500"
-                  style={{ width: `${stats.percent}%` }}
-                />
-              </div>
-            </section>
-
-            {/* Camera QR Scanner Card */}
-            <section className="bg-white border-2 border-[#111113] rounded-3xl shadow-[5px_5px_0px_#111113] overflow-hidden">
-              <div className="px-4 py-3 bg-[#EFECE6] border-b-2 border-[#111113] flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-[#111113]" />
-                  <h2 className="text-sm font-black text-[#111113]">
-                    {isAr ? 'كاميرا مسح الـ QR' : 'QR Camera Scanner'}
-                  </h2>
+              {cameraError ? (
+                <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 text-amber-900 text-xs font-bold">
+                  {cameraError}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => (cameraActive ? stopCamera() : void startCamera())}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black border border-[#111113] flex items-center gap-1.5 cursor-pointer ${
-                    cameraActive ? 'bg-white text-[#111113]' : 'bg-[#FACC15] text-[#111113]'
-                  }`}
-                >
-                  {cameraActive ? (
-                    <>
-                      <CameraOff className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'إيقاف الكاميرا' : 'Stop Camera'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>{isAr ? 'تشغيل الكاميرا' : 'Start Camera'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
+              ) : null}
 
-              <div className="relative bg-[#111113] aspect-square max-h-[380px] w-full flex items-center justify-center overflow-hidden">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  autoPlay
-                  className={`w-full h-full object-cover ${cameraActive ? 'block' : 'hidden'}`}
-                />
+              <div className="relative aspect-video w-full max-w-md mx-auto rounded-2xl overflow-hidden bg-black border-2 border-[#111113]">
+                <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
                 <canvas ref={canvasRef} className="hidden" />
 
-                {cameraActive && !scannerPaused && (
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-                    <div className="relative w-56 h-56 sm:w-64 sm:h-64">
-                      <span className="absolute top-0 start-0 w-9 h-9 border-t-4 border-s-4 border-[#FACC15] rounded-ts-2xl" />
-                      <span className="absolute top-0 end-0 w-9 h-9 border-t-4 border-e-4 border-[#FACC15] rounded-te-2xl" />
-                      <span className="absolute bottom-0 start-0 w-9 h-9 border-b-4 border-s-4 border-[#FACC15] rounded-bs-2xl" />
-                      <span className="absolute bottom-0 end-0 w-9 h-9 border-b-4 border-e-4 border-[#FACC15] rounded-be-2xl" />
-                      <div className="w-full h-0.5 bg-[#FACC15]/90 absolute top-1/2 -translate-y-1/2 animate-pulse" />
-                    </div>
-                  </div>
-                )}
-
                 {!cameraActive && (
-                  <div className="p-6 text-center text-white/85 space-y-3">
-                    <QrCode className="w-12 h-12 mx-auto text-[#FACC15]" />
-                    <p className="text-sm font-bold leading-relaxed max-w-xs mx-auto">
-                      {cameraError ||
-                        (isAr
-                          ? 'اضغط "تشغيل الكاميرا" فوق ووجّه الكاميرا على الـ QR بتاع التذكرة.'
-                          : 'Tap "Start Camera" above and point it at the ticket QR code.')}
-                    </p>
-                  </div>
-                )}
-
-                {scannerPaused && cameraActive && (
-                  <div className="absolute inset-0 bg-[#111113]/65 flex items-center justify-center p-4">
-                    <div className="bg-white text-[#111113] rounded-2xl border-2 border-[#111113] px-5 py-3 text-sm font-black">
-                      {lookupBusy
-                        ? isAr
-                          ? 'جاري قراءة بيانات التذكرة...'
-                          : 'Reading ticket...'
-                        : isAr
-                        ? 'تم قراءة الكود — شوف النتيجة تحت'
-                        : 'Code scanned — see result below'}
-                    </div>
+                  <div className="absolute inset-0 flex items-center justify-center bg-[#111113]/80 text-white p-4">
+                    <button
+                      type="button"
+                      onClick={() => void startCamera()}
+                      className="px-5 py-3 rounded-xl bg-[#FACC15] text-[#111113] font-black text-sm border-2 border-[#111113]"
+                    >
+                      {isAr ? 'تشغيل الكاميرا' : 'Start Camera'}
+                    </button>
                   </div>
                 )}
               </div>
 
-              {/* Manual 4-digit fallback */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void handleLookupScannedCode(manualCode);
-                }}
-                className="p-4 bg-[#F8F7F4] border-t-2 border-[#111113] flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={manualCode}
-                  onChange={(e) => setManualCode(toEnglishDigits(e.target.value).replace(/\D/g, '').slice(0, 4))}
-                  placeholder={isAr ? 'أو اكتب كود التعريف (4 أرقام)...' : 'Or enter 4-digit code...'}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-white border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-sm font-bold font-mono"
-                />
-                <button
-                  type="submit"
-                  disabled={manualCode.length !== 4 || lookupBusy}
-                  className="px-4 py-2.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] font-black text-xs sm:text-sm cursor-pointer disabled:opacity-50"
-                >
-                  {isAr ? 'بحث' : 'Lookup'}
-                </button>
-              </form>
-            </section>
+              {/* Manual Code Lookup */}
+              <div className="pt-4 border-t border-[#111113]/10 space-y-3 text-start">
+                <label className="block text-xs font-black text-[#111113]">
+                  {isAr ? 'أو اكتب كود التذكرة (4 أرقام):' : 'Or enter 4-digit code manually:'}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    maxLength={4}
+                    value={manualCode}
+                    onChange={(e) => setManualCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="1234"
+                    dir="ltr"
+                    className="w-32 px-4 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-base font-black text-center tracking-widest"
+                  />
+                  <button
+                    type="button"
+                    disabled={manualCode.length !== 4 || lookupBusy}
+                    onClick={() => {
+                      const code = manualCode;
+                      setManualCode('');
+                      void handleLookupScannedCode(code);
+                    }}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#111113] text-[#FACC15] font-black text-xs border-2 border-[#111113] disabled:opacity-50 cursor-pointer"
+                  >
+                    {lookupBusy ? (
+                      <Loader2 className="w-4 h-4 animate-spin mx-auto" />
+                    ) : (
+                      isAr ? 'بحث عن الكود' : 'Lookup Code'
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
 
-            {/* Scanned Result Card */}
-            {scannedResult && (
-              <section
-                className={`rounded-3xl border-2 p-5 space-y-4 ${
-                  scannedResult.notFound
-                    ? 'bg-red-50 border-red-600 shadow-[4px_4px_0px_#B91C1C]'
-                    : scannedResult.justCheckedIn
-                    ? 'bg-emerald-50 border-emerald-700 shadow-[4px_4px_0px_#047857]'
-                    : scannedResult.alreadyCheckedIn
-                    ? 'bg-amber-50 border-amber-600 shadow-[4px_4px_0px_#D97706]'
-                    : 'bg-white border-[#111113] shadow-[4px_4px_0px_#111113]'
-                }`}
-              >
-                {scannedResult.notFound || !scannedResult.booking ? (
-                  <div className="text-center space-y-3">
-                    <AlertCircle className="w-10 h-10 text-red-600 mx-auto" />
-                    <h3 className="text-lg font-black text-red-900">
+            {/* Scan Result Card */}
+            <div className="bg-white border-2 border-[#111113] rounded-3xl p-6 shadow-[6px_6px_0px_#111113] flex flex-col justify-between">
+              <div>
+                <h3 className="text-lg font-black text-[#111113] mb-4">
+                  {isAr ? 'نتيجة الفحص والحضور' : 'Scan & Check-in Result'}
+                </h3>
+
+                {!scannedResult ? (
+                  <div className="py-16 text-center space-y-3 text-[#111113]/50">
+                    <QrCode className="w-16 h-16 mx-auto stroke-[1.5]" />
+                    <p className="text-sm font-bold">
+                      {isAr ? 'في انتظار مسح كود QR أو إدخاله...' : 'Waiting for QR scan or code entry...'}
+                    </p>
+                  </div>
+                ) : scannedResult.notFound ? (
+                  <div className="p-6 rounded-2xl bg-red-50 border-2 border-red-500 text-red-900 space-y-3 text-center">
+                    <AlertCircle className="w-10 h-10 mx-auto text-red-600" />
+                    <h4 className="text-base font-black">
+                      {isAr ? `الكود (${scannedResult.code}) غير مسجل!` : `Code (${scannedResult.code}) not found!`}
+                    </h4>
+                    <p className="text-xs font-semibold">
                       {isAr
-                        ? `مفيش حجز بالكود (${scannedResult.code})`
-                        : `No booking found for code (${scannedResult.code})`}
-                    </h3>
+                        ? 'تأكد من صحة التذكرة أو أن الكود ينتمي لهذه الحفلة.'
+                        : 'Verify ticket validity.'}
+                    </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setScannedResult(null);
-                        setManualCode('');
-                        setScannerPaused(false);
-                      }}
-                      className="px-5 py-2.5 rounded-xl bg-[#111113] text-white font-black text-xs cursor-pointer"
+                      onClick={() => setScannerPaused(false)}
+                      className="px-4 py-2 rounded-xl bg-red-600 text-white font-bold text-xs cursor-pointer"
                     >
-                      {isAr ? 'مسح تذكرة تانية' : 'Scan Another Ticket'}
+                      {isAr ? 'مسح تذكرة أخرى' : 'Scan Another'}
                     </button>
                   </div>
                 ) : (
-                  <>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-extrabold text-[#111113]/55">
-                          {isAr ? 'بيانات صاحب التذكرة' : 'Ticket Holder'}
-                        </p>
-                        <h3 className="text-2xl font-black text-[#111113]">
-                          <span className="bg-[#FBE165] px-2 py-0.5 rounded-md">
-                            {scannedResult.booking.attendee.fullName}
-                          </span>
-                        </h3>
-                      </div>
+                  <div
+                    className={`p-6 rounded-2xl border-2 space-y-4 ${
+                      scannedResult.booking?.checkedIn
+                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                        : 'bg-amber-50 border-amber-500 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
                       <span
                         dir="ltr"
-                        className="px-3 py-1.5 rounded-xl bg-[#FACC15] border-2 border-[#111113] font-mono font-black text-lg text-[#111113]"
+                        className="px-3 py-1 rounded-lg bg-[#111113] text-[#FACC15] font-mono font-black text-sm"
                       >
-                        {scannedResult.booking.bookingId}
+                        {scannedResult.booking?.bookingId}
                       </span>
+                      {scannedResult.booking?.checkedIn ? (
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-xs">
+                          {isAr ? '✓ تم حضور هذا الشخص بالفعل' : 'Already Checked In'}
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-black text-xs">
+                          {isAr ? 'لم يسجل حضور بعد' : 'Not Checked In Yet'}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5 text-xs font-bold bg-white/80 rounded-2xl p-3 border border-[#111113]/15">
-                      <div>
-                        <span className="text-[#111113]/50">{isAr ? 'الموبايل: ' : 'Phone: '}</span>
-                        <span dir="ltr">{scannedResult.booking.attendee.phone}</span>
-                      </div>
-                      <div>
-                        <span className="text-[#111113]/50">{isAr ? 'النوع: ' : 'Gender: '}</span>
-                        <span>
-                          {scannedResult.booking.attendee.gender === 'male'
-                            ? scannedResult.booking.attendee.isDeacon
-                              ? isAr
-                                ? 'ولد · شماس'
-                                : 'Male · Deacon'
-                              : isAr
-                              ? 'ولد'
-                              : 'Male'
-                            : isAr
-                            ? 'بنت'
-                            : 'Female'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#111113]/50">{isAr ? 'المنطقة: ' : 'Area: '}</span>
-                        <span>{scannedResult.booking.attendee.area || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-[#111113]/50">{isAr ? 'الحالة: ' : 'Type: '}</span>
-                        <span>
-                          {scannedResult.booking.attendee.statusType === 'graduate'
-                            ? isAr
-                              ? 'خريج'
-                              : 'Graduate'
-                            : isAr
-                            ? 'طالب جامعي'
-                            : 'Student'}
-                        </span>
-                      </div>
+                    <div className="space-y-1">
+                      <h4 className="text-xl font-black">
+                        {scannedResult.booking?.attendee.fullName}
+                      </h4>
+                      <p className="text-xs font-bold opacity-80">
+                        {scannedResult.booking?.attendee.gender === 'male'
+                          ? scannedResult.booking?.attendee.isDeacon
+                            ? (isAr ? 'ولد · شماس' : 'Male · Deacon')
+                            : (isAr ? 'ولد' : 'Male')
+                          : (isAr ? 'بنت' : 'Female')} · {scannedResult.booking?.attendee.age} {isAr ? 'سنة' : 'yrs'} · {scannedResult.booking?.attendee.area}
+                      </p>
+                      <p dir="ltr" className="text-xs font-bold">
+                        {scannedResult.booking?.attendee.phone}
+                      </p>
                     </div>
 
-                    {scannedResult.justCheckedIn ? (
-                      <div className="p-3.5 rounded-xl bg-emerald-600 text-white font-black text-sm flex items-center justify-center gap-2">
-                        <CheckCircle2 className="w-5 h-5" />
-                        <span>
-                          {isAr
-                            ? 'تم تسجيل حضوره في الحفلة بنجاح!'
-                            : 'Successfully checked in!'}
-                        </span>
-                      </div>
-                    ) : scannedResult.alreadyCheckedIn ? (
-                      <div className="p-3.5 rounded-xl bg-amber-500 text-[#111113] font-black text-sm flex items-center justify-center gap-2">
-                        <AlertCircle className="w-5 h-5" />
-                        <span>
-                          {isAr
-                            ? `تم تسجيل حضوره بالفعل الساعة ${formatTime(scannedResult.booking.checkedInAt, true)}`
-                            : `Already checked in at ${formatTime(scannedResult.booking.checkedInAt, false)}`}
-                        </span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={busyCode === scannedResult.booking.bookingId}
-                        onClick={() =>
-                          void handleToggleCheckIn(scannedResult.booking!, true, true)
-                        }
-                        className="w-full py-4 px-5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base border-2 border-emerald-900 shadow-[3px_3px_0px_#064E3B] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                      >
-                        {busyCode === scannedResult.booking.bookingId ? (
-                          <Loader2 className="w-5 h-5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="w-5 h-5" />
-                        )}
-                        <span>
-                          {isAr ? 'تسجيل حضور للحفلة' : 'Confirm Check-In'}
-                        </span>
-                      </button>
-                    )}
+                    <div className="pt-2 flex gap-3">
+                      {scannedResult.booking && !scannedResult.booking.checkedIn ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void handleToggleCheckIn(scannedResult.booking!, true, true);
+                          }}
+                          className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm border-2 border-emerald-800 shadow-[3px_3px_0px_#064E3B] cursor-pointer"
+                        >
+                          {isAr ? 'تأكيد تسجيل الحضور ✝' : 'Confirm Check-In ✝'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (scannedResult.booking) {
+                              void handleToggleCheckIn(scannedResult.booking, false, true);
+                            }
+                          }}
+                          className="flex-1 py-3 px-4 rounded-xl bg-white hover:bg-amber-100 text-amber-900 font-black text-sm border-2 border-amber-600 cursor-pointer"
+                        >
+                          {isAr ? 'إلغاء الحضور (تراجع)' : 'Undo Check-In'}
+                        </button>
+                      )}
 
-                    <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           setScannedResult(null);
-                          setManualCode('');
                           setScannerPaused(false);
                         }}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-[#111113] text-white font-black text-xs cursor-pointer"
+                        className="py-3 px-4 rounded-xl bg-[#111113] text-white font-bold text-xs cursor-pointer"
                       >
-                        {isAr ? 'مسح تذكرة تانية' : 'Scan Next Ticket'}
+                        {isAr ? 'التالي' : 'Next'}
                       </button>
-                      {scannedResult.booking.checkedIn && (
-                        <button
-                          type="button"
-                          disabled={busyCode === scannedResult.booking.bookingId}
-                          onClick={() =>
-                            void handleToggleCheckIn(scannedResult.booking!, false, true)
-                          }
-                          className="py-2.5 px-3.5 rounded-xl bg-white border border-[#111113]/30 text-[#111113] font-bold text-xs cursor-pointer"
-                        >
-                          {isAr ? 'إلغاء الحضور' : 'Undo'}
-                        </button>
-                      )}
                     </div>
-                  </>
+                  </div>
                 )}
-              </section>
-            )}
-
-            {/* Checked-in list today */}
-            <section className="bg-white border-2 border-[#111113] rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-black text-[#111113] flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>
-                    {isAr
-                      ? `الناس اللي حضروا (${checkedInList.length})`
-                      : `Checked-In Guests (${checkedInList.length})`}
-                  </span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => void fetchAllBookings()}
-                  className="text-xs font-bold text-[#111113]/65 hover:text-[#111113] flex items-center gap-1 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-                  <span>{isAr ? 'تحديث' : 'Refresh'}</span>
-                </button>
               </div>
 
-              {checkedInList.length === 0 ? (
-                <p className="text-xs font-bold text-[#111113]/50 text-center py-4">
-                  {isAr ? 'لسه مفيش حد اتسجل حضوره النهاردة.' : 'No guests checked in yet.'}
-                </p>
-              ) : (
-                <ul className="divide-y divide-[#111113]/10">
-                  {checkedInList.map((b) => (
-                    <li
-                      key={b.bookingId}
-                      className="py-2.5 flex items-center justify-between gap-3 text-sm"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-black text-[#111113] truncate">
-                          {b.attendee.fullName}
-                        </p>
-                        <p className="text-[11px] font-bold text-[#111113]/55">
-                          {b.attendee.area || '—'} · {formatDateTime(b.checkedInAt, isAr)}
-                        </p>
-                      </div>
-                      <span
-                        dir="ltr"
-                        className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-mono font-black text-xs shrink-0"
-                      >
-                        {b.bookingId}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+              {scannedResult && (
+                <div className="pt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScannedResult(null);
+                      setScannerPaused(false);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-bold text-xs border border-[#111113]/20 cursor-pointer"
+                  >
+                    {isAr ? 'مسح تذكرة جديدة' : 'Scan Next Ticket'}
+                  </button>
+                </div>
               )}
-            </section>
+            </div>
           </div>
         )}
       </main>
 
-      {/* In-App Delete Confirmation Dialog */}
+      {/* Delete Confirmation Modal */}
       {pendingDelete && (
-        <div
-          className="fixed inset-0 z-50 bg-[#111113]/70 flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-sm bg-white border-2 border-[#111113] rounded-3xl shadow-[6px_6px_0px_#111113] p-6 space-y-5 text-center">
-            <div className="w-12 h-12 mx-auto rounded-2xl bg-red-100 border-2 border-red-600 flex items-center justify-center">
-              <Trash2 className="w-6 h-6 text-red-700" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="text-lg font-black text-[#111113]">
-                {isAr ? 'تأكيد حذف التسجيل' : 'Confirm Deletion'}
-              </h3>
-              <p className="text-sm font-semibold text-[#111113]/75">
-                {isAr
-                  ? `متأكد إنك عايز تحذف تسجيل "${pendingDelete.attendee.fullName}" كود (${pendingDelete.bookingId}) نهائياً؟`
-                  : `Delete "${pendingDelete.attendee.fullName}" (${pendingDelete.bookingId}) permanently?`}
-              </p>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={busyCode === pendingDelete.bookingId}
-                onClick={() => void handleConfirmDelete()}
-                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-sm border-2 border-red-900 cursor-pointer disabled:opacity-60"
-              >
-                {busyCode === pendingDelete.bookingId ? (
-                  <Loader2 className="w-4 h-4 animate-spin mx-auto" />
-                ) : isAr ? (
-                  'نعم، احذف'
-                ) : (
-                  'Yes, Delete'
-                )}
-              </button>
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-[#111113] rounded-3xl p-6 max-w-md w-full shadow-[8px_8px_0px_#111113] space-y-4">
+            <h3 className="text-lg font-black text-[#111113]">
+              {isAr ? 'تأكيد حذف الحجز' : 'Confirm Delete Booking'}
+            </h3>
+            <p className="text-sm font-semibold text-[#111113]/75">
+              {isAr
+                ? `متأكد من حذف حجز باسم (${pendingDelete.attendee.fullName}) بالكود (${pendingDelete.bookingId})؟ الإجراء لا يمكن التراجع عنه.`
+                : `Are you sure you want to delete booking ${pendingDelete.bookingId} for ${pendingDelete.attendee.fullName}?`}
+            </p>
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="flex-1 py-3 rounded-xl bg-[#EFECE6] hover:bg-[#E4E0D8] text-[#111113] font-black text-sm border-2 border-[#111113] cursor-pointer"
+                className="flex-1 py-3 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-black text-xs border border-[#111113]/20 cursor-pointer"
               >
                 {isAr ? 'إلغاء' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDelete()}
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs border-2 border-red-800 shadow-[3px_3px_0px_#991B1B] cursor-pointer"
+              >
+                {isAr ? 'نعم، حذف نهائي' : 'Yes, Delete'}
               </button>
             </div>
           </div>
