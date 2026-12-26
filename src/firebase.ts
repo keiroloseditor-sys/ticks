@@ -12,12 +12,13 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-// Use persistent local IndexedDB cache when supported for rock-solid resilience on flaky mobile connections
+// Use persistent local IndexedDB cache + auto-detect long polling for resilient connections on mobile/proxy/iframe networks
 export const db = (() => {
   try {
     return initializeFirestore(
       app,
       {
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),

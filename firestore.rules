@@ -18,8 +18,13 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email == 'keiroloseditor@gmail.com';
+        && (
+          request.auth.uid == 'HfWCRgAwdfM8y8afBq6xmq7GDmm2'
+          || (
+            request.auth.token.email_verified == true
+            && request.auth.token.email == 'keiroloseditor@gmail.com'
+          )
+        );
     }
 
     function isValidCode(code) {
