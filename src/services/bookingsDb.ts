@@ -11,13 +11,13 @@ export function isValidBookingCode(code: string): boolean {
 
 interface BackendBooking {
   bookingId: string;
-  eventId: string;
-  eventTitle: string;
-  eventTitleEn: string;
-  date: string;
-  time: string;
-  venue: string;
-  venueEn: string;
+  eventId?: string;
+  eventTitle?: string;
+  eventTitleEn?: string;
+  date?: string;
+  time?: string;
+  venue?: string;
+  venueEn?: string;
   fullName: string;
   phone: string;
   secondaryPhone?: string;
@@ -29,13 +29,29 @@ interface BackendBooking {
   statusType: 'student' | 'graduate';
   status: 'confirmed' | 'cancelled';
   checkedIn: boolean;
-  checkedInAt?: string;
-  createdAt?: string;
+  checkedInAt?: string | Date;
+  createdAt?: string | Date;
 }
 
 function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Booking {
+  let bookedAtIso = new Date().toISOString();
+  if (data.createdAt) {
+    const d = new Date(data.createdAt);
+    if (!Number.isNaN(d.getTime())) {
+      bookedAtIso = d.toISOString();
+    }
+  }
+
+  let checkedInAtIso: string | undefined = undefined;
+  if (data.checkedInAt) {
+    const d = new Date(data.checkedInAt);
+    if (!Number.isNaN(d.getTime())) {
+      checkedInAtIso = d.toISOString();
+    }
+  }
+
   const booking: Booking = {
-    bookingId: data.bookingId,
+    bookingId: data.bookingId || '0000',
     eventId: data.eventId || fallbackEvent.id,
     eventTitle: data.eventTitle || fallbackEvent.title,
     eventTitleEn: data.eventTitleEn || fallbackEvent.titleEn,
@@ -52,17 +68,17 @@ function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Bo
     tierNameAr: 'دخول مجاني عام',
     tierNameEn: 'Free General Entry',
     attendee: {
-      fullName: data.fullName,
+      fullName: data.fullName || '',
       email: 'guest@raphael-church.local',
-      phone: data.phone,
+      phone: data.phone || '',
       secondaryPhone: data.secondaryPhone || undefined,
       nationalId: '',
-      gender: data.gender,
+      gender: data.gender === 'female' ? 'female' : 'male',
       isDeacon: data.gender === 'male' ? Boolean(data.isDeacon) : false,
-      address: data.address,
-      area: data.area,
-      age: data.age,
-      statusType: data.statusType,
+      address: data.address || '',
+      area: data.area || '',
+      age: data.age || '20',
+      statusType: data.statusType === 'graduate' ? 'graduate' : 'student',
     },
     addOns: [],
     subtotal: 0,
@@ -70,11 +86,11 @@ function mapBackendToBooking(data: BackendBooking, fallbackEvent: EventItem): Bo
     totalAmount: 0,
     currency: fallbackEvent.currency,
     paymentMethod: 'free',
-    bookedAt: data.createdAt ? new Date(data.createdAt).toISOString() : new Date().toISOString(),
-    status: data.status,
+    bookedAt: bookedAtIso,
+    status: data.status === 'cancelled' ? 'cancelled' : 'confirmed',
     qrCodeValue: '',
     checkedIn: Boolean(data.checkedIn),
-    checkedInAt: data.checkedInAt ? new Date(data.checkedInAt).toISOString() : undefined,
+    checkedInAt: checkedInAtIso,
   };
   booking.qrCodeValue = buildBookingQRPayload(booking);
   return booking;
