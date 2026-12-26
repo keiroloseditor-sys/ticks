@@ -40,9 +40,12 @@ export default function App() {
   const [wishlistIds, setWishlistIds] = useState<string[]>(['church-eid-2027']);
 
   const checkIsAdminRoute = () => {
+    const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
     const hash = window.location.hash.toLowerCase();
     const params = new URLSearchParams(window.location.search);
     return (
+      pathname === '/admin' ||
+      pathname.endsWith('/admin') ||
       hash === '#admin' ||
       hash === '#/admin' ||
       hash.startsWith('#admin/') ||
@@ -83,11 +86,15 @@ export default function App() {
   }, [bookings]);
 
   useEffect(() => {
-    const onHashChange = () => {
+    const onRouteChange = () => {
       setIsAdminOpen(checkIsAdminRoute());
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', onRouteChange);
+    window.addEventListener('popstate', onRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', onRouteChange);
+      window.removeEventListener('popstate', onRouteChange);
+    };
   }, []);
 
   const handleToggleWishlist = (eventId: string) => {
@@ -156,22 +163,21 @@ export default function App() {
           event={mainEvent}
           onClose={() => {
             setIsAdminOpen(false);
-            if (window.location.hash.toLowerCase().includes('admin')) {
-              window.history.replaceState(
-                null,
-                '',
-                `${window.location.pathname}${window.location.search}`
-              );
-            } else if (new URLSearchParams(window.location.search).get('page') === 'admin') {
-              const params = new URLSearchParams(window.location.search);
+            const cleanedPath =
+              window.location.pathname.replace(/\/admin\/?$/i, '') || '/';
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('page') === 'admin') {
               params.delete('page');
-              const qs = params.toString();
-              window.history.replaceState(
-                null,
-                '',
-                `${window.location.pathname}${qs ? `?${qs}` : ''}`
-              );
             }
+            const qs = params.toString();
+            const cleanedHash = window.location.hash.toLowerCase().includes('admin')
+              ? ''
+              : window.location.hash;
+            window.history.replaceState(
+              null,
+              '',
+              `${cleanedPath}${qs ? `?${qs}` : ''}${cleanedHash}`
+            );
           }}
           lang={lang}
         />

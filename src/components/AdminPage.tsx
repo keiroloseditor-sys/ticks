@@ -493,7 +493,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   };
 
   const handleCopyAdminLink = async () => {
-    const adminUrl = `${window.location.origin}${window.location.pathname}#admin`;
+    const basePath = window.location.pathname.replace(/\/admin\/?$/i, '').replace(/\/+$/, '');
+    const adminUrl = `${window.location.origin}${basePath}/admin`;
     try {
       await navigator.clipboard.writeText(adminUrl);
       setCopiedLink(true);
