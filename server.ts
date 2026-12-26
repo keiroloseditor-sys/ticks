@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import { sql, eq, desc } from 'drizzle-orm';
@@ -248,13 +249,16 @@ async function startServer() {
   });
 
   // 2. Frontend Static / Dev Middleware
-  const isProduction = process.env['NODE_ENV'] === 'production' || process.argv.includes('--production') || process.env['PORT'] !== undefined;
+  const distPath = path.join(__dirname, 'dist');
+  const distIndexPath = path.join(distPath, 'index.html');
+  const isProduction =
+    (process.env['NODE_ENV'] === 'production' || process.argv.includes('--production')) &&
+    fs.existsSync(distIndexPath);
 
   if (isProduction) {
-    const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      res.sendFile(distIndexPath);
     });
   } else {
     const { createServer: createViteServer } = await import('vite');

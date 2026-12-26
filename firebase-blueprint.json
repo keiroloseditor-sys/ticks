@@ -156,12 +156,31 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SiteConfig": {
+      "title": "SiteConfig",
+      "description": "Global real-time developer configuration controlling the booking site, form fields, program, areas, admin panel, scanner, themes, and access passwords.",
+      "type": "object",
+      "properties": {
+        "site": { "type": "object", "description": "Booking site status, capacity, hero copy, event schedule, attention notice, and footer settings." },
+        "form": { "type": "object", "description": "Form field visibility, validation rules, lookup edit permissions, and custom areas list." },
+        "program": { "type": "object", "description": "Program banner visibility and dynamic list of program segments." },
+        "adminControl": { "type": "object", "description": "Admin panel visibility, tabs, granular permissions, and event-day banner copy." },
+        "scannerControl": { "type": "object", "description": "Standalone QR scanner status, closed message, manual code entry, undo, and confetti toggles." },
+        "security": { "type": "object", "description": "Passwords for developer portal, admin dashboard, and scanner page." },
+        "theme": { "type": "object", "description": "Active theme preset and appearance options." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last developer update." }
+      }
     }
   },
   "firestore": {
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
-      "description": "Stores each personal feast reservation keyed by its unique 4-digit English numeric lookup code. Direct get by exact code is public; listing, check-in toggles, and deletion are strictly restricted to the verified admin account."
+      "description": "Stores each personal feast reservation keyed by its unique 4-digit English numeric lookup code."
+    },
+    "/site_config/{configId}": {
+      "schema": { "$ref": "#/entities/SiteConfig" },
+      "description": "Stores global live platform configuration managed exclusively by the Developer Master Portal (/dev)."
     }
   }
 }

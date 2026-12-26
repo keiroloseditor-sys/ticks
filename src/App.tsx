@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { Wrench } from 'lucide-react';
 import { EventItem, Booking, Language } from './types';
+import { SiteConfig } from './types/siteConfig';
 import { INITIAL_EVENTS } from './data/events';
+import { DEFAULT_SITE_CONFIG } from './data/defaultSiteConfig';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
 import { EventGrid } from './components/EventGrid';
@@ -8,19 +11,24 @@ import { BookingModal } from './components/BookingModal';
 import { LookupPage } from './components/LookupPage';
 import { AdminPage } from './components/AdminPage';
 import { ScannerPage } from './components/ScannerPage';
+import { DeveloperPage } from './components/DeveloperPage';
 import { TicketPassModal } from './components/TicketPassModal';
 import { MyBookingsDrawer } from './components/MyBookingsDrawer';
 import { EventDetailModal } from './components/EventDetailModal';
 import { Footer } from './components/Footer';
-import { ClickRippleLayer, ToastContainer, ToastItem } from './components/MotionEffects';
+import { ClickRippleLayer } from './components/MotionEffects';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { cancelBookingInDb } from './services/bookingsDb';
+import { cancelBookingInDb, getTotalBookingsCountInDb } from './services/bookingsDb';
+import { subscribeToSiteConfig } from './services/siteConfigDb';
 
 export default function App() {
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('tazkarti_lang');
     return (saved as Language) || 'ar';
   });
+
+  const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [totalBookingsCount, setTotalBookingsCount] = useState<number>(0);
 
   const [events] = useState<EventItem[]>(INITIAL_EVENTS);
   const mainEvent = events[0];
@@ -70,33 +78,62 @@ export default function App() {
     );
   };
 
+  const checkIsDevRoute = () => {
+    const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    const hash = window.location.hash.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    return (
+      pathname === '/dev' ||
+      pathname === '/developer' ||
+      pathname.endsWith('/dev') ||
+      pathname.endsWith('/developer') ||
+      hash === '#dev' ||
+      hash === '#/dev' ||
+      hash.startsWith('#dev/') ||
+      hash.startsWith('#/dev/') ||
+      params.get('page') === 'dev'
+    );
+  };
+
   const [activeBookingEvent, setActiveBookingEvent] = useState<EventItem | null>(null);
   const [isLookupOpen, setIsLookupOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(() => checkIsAdminRoute());
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(() => checkIsScannerRoute());
+  const [isDevOpen, setIsDevOpen] = useState<boolean>(() => checkIsDevRoute());
   const [lookupInitialCode, setLookupInitialCode] = useState('');
   const [activeDetailEvent, setActiveDetailEvent] = useState<EventItem | null>(null);
   const [activeTicketPass, setActiveTicketPass] = useState<Booking | null>(null);
   const [isMyBookingsOpen, setIsMyBookingsOpen] = useState(false);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const pushToast = (message: string, type: ToastItem['type'] = 'info') => {
-    const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev.slice(-2), { id, message, type }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3300);
-  };
+  // Real-time subscription to global Developer SiteConfig
+  useEffect(() => {
+    const unsubscribe = subscribeToSiteConfig((cfg) => {
+      setSiteConfig(cfg);
+    });
+    return () => unsubscribe();
+  }, []);
 
-  const dismissToast = (id: number) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  // Check active registration count against maxCapacity when on public booking view
+  useEffect(() => {
+    if (!isAdminOpen && !isScannerOpen && !isDevOpen && siteConfig.site.maxCapacity > 0) {
+      void getTotalBookingsCountInDb().then(setTotalBookingsCount);
+    }
+  }, [isAdminOpen, isScannerOpen, isDevOpen, siteConfig.site.maxCapacity, bookings.length]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
     localStorage.setItem('tazkarti_lang', lang);
   }, [lang]);
+
+  useEffect(() => {
+    const preset = siteConfig.theme?.preset || 'default';
+    if (preset === 'default') {
+      document.documentElement.removeAttribute('data-site-theme');
+    } else {
+      document.documentElement.setAttribute('data-site-theme', preset);
+    }
+  }, [siteConfig.theme?.preset]);
 
   useEffect(() => {
     localStorage.setItem('tazkarti_church_bookings', JSON.stringify(bookings));
@@ -106,6 +143,7 @@ export default function App() {
     const onRouteChange = () => {
       setIsAdminOpen(checkIsAdminRoute());
       setIsScannerOpen(checkIsScannerRoute());
+      setIsDevOpen(checkIsDevRoute());
     };
     window.addEventListener('hashchange', onRouteChange);
     window.addEventListener('popstate', onRouteChange);
@@ -123,12 +161,7 @@ export default function App() {
 
   const handleBookingConfirmed = (newBooking: Booking) => {
     setBookings((prev) => [newBooking, ...prev]);
-    pushToast(
-      lang === 'ar'
-        ? `تم تأكيد حجزك بنجاح! كود التعريف: ${newBooking.bookingId}`
-        : `Booking confirmed! Code: ${newBooking.bookingId}`,
-      'success'
-    );
+    setTotalBookingsCount((c) => c + 1);
   };
 
   const handleUpdateBooking = (updated: Booking) => {
@@ -142,6 +175,7 @@ export default function App() {
   };
 
   const handleOpenLookup = (code = '') => {
+    if (!siteConfig.site.lookupEnabled) return;
     setActiveBookingEvent(null);
     setLookupInitialCode(code);
     setIsLookupOpen(true);
@@ -152,10 +186,6 @@ export default function App() {
       prev.map((b) => (b.bookingId === bookingId ? { ...b, status: 'cancelled' } : b))
     );
     void cancelBookingInDb(bookingId).catch(() => {});
-    pushToast(
-      lang === 'ar' ? `تم إلغاء الحجز رقم ${bookingId}` : `Booking ${bookingId} cancelled`,
-      'warning'
-    );
   };
 
   const handleScrollTo = (sectionId: string) => {
@@ -169,150 +199,183 @@ export default function App() {
     }
   };
 
+  const isCapacityFull =
+    siteConfig.site.maxCapacity > 0 && totalBookingsCount >= siteConfig.site.maxCapacity;
+  const isBookingAllowed = siteConfig.site.isBookingOpen && !isCapacityFull;
+  const isAr = lang === 'ar';
+
   return (
     <ErrorBoundary>
-    <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col font-sans selection:bg-[#FACC15] selection:text-[#111113]">
-      {/* Global Click Ripple Layer */}
-      <ClickRippleLayer />
+      <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col font-sans selection:bg-[#FACC15] selection:text-[#111113]">
+        <ClickRippleLayer />
 
-      {/* Show Dedicated Scanner Page, Admin Panel, Full-Page Booking Flow, Lookup Code Page, OR Main Landing Page */}
-      {isScannerOpen ? (
-        <ScannerPage
-          event={mainEvent}
-          onGoToAdmin={() => {
-            setIsScannerOpen(false);
-            setIsAdminOpen(true);
-            window.history.pushState(null, '', '/admin');
-          }}
-          lang={lang}
-        />
-      ) : isAdminOpen ? (
-        <AdminPage
-          event={mainEvent}
-          onClose={() => {
-            setIsAdminOpen(false);
-            const cleanedPath =
-              window.location.pathname.replace(/\/admin\/?$/i, '') || '/';
-            const params = new URLSearchParams(window.location.search);
-            if (params.get('page') === 'admin') {
-              params.delete('page');
-            }
-            const qs = params.toString();
-            const cleanedHash = window.location.hash.toLowerCase().includes('admin')
-              ? ''
-              : window.location.hash;
-            window.history.replaceState(
-              null,
-              '',
-              `${cleanedPath}${qs ? `?${qs}` : ''}${cleanedHash}`
-            );
-          }}
-          lang={lang}
-        />
-      ) : activeBookingEvent ? (
-        <BookingModal
-          event={activeBookingEvent}
-          isOpen={true}
-          onClose={() => setActiveBookingEvent(null)}
-          onBookingConfirmed={handleBookingConfirmed}
-          onViewPass={(booking) => setActiveTicketPass(booking)}
-          onOpenLookup={handleOpenLookup}
-          lang={lang}
-        />
-      ) : isLookupOpen ? (
-        <LookupPage
-          bookings={bookings}
-          event={mainEvent}
-          initialCode={lookupInitialCode}
-          onUpdateBooking={handleUpdateBooking}
-          onClose={() => {
-            setIsLookupOpen(false);
-            setLookupInitialCode('');
-          }}
-          lang={lang}
-        />
-      ) : (
-        <>
-          {/* Header */}
-          <Header
+        {/* 1. Dedicated Developer Master Portal (/dev) */}
+        {isDevOpen ? (
+          <DeveloperPage
+            event={mainEvent}
+            siteConfig={siteConfig}
             lang={lang}
-            onToggleLang={() => {
-              setLang((prev) => {
-                const next = prev === 'ar' ? 'en' : 'ar';
-                pushToast(
-                  next === 'ar' ? 'تم التبديل إلى اللغة العربية' : 'Switched to English',
-                  'info'
-                );
-                return next;
-              });
+            onExitToSite={() => {
+              setIsDevOpen(false);
+              window.history.replaceState(null, '', '/');
             }}
-            bookingsCount={bookings.filter((b) => b.status === 'confirmed').length}
-            onOpenBookings={() => setIsMyBookingsOpen(true)}
-            onBookNow={() => setActiveBookingEvent(mainEvent)}
-            onOpenLookup={() => handleOpenLookup('')}
-            onScrollToSection={handleScrollTo}
           />
-
-          {/* Main Single Event Body */}
-          <div className="flex-1 flex flex-col">
-            {/* Dedicated Hero Banner for the Feast Celebration */}
-            <HeroBanner
-              onBookNow={() => setActiveBookingEvent(mainEvent)}
-              onOpenLookup={() => handleOpenLookup('')}
-              onViewDetails={() => setActiveDetailEvent(mainEvent)}
-              lang={lang}
-            />
-
-            {/* Dedicated Event Details, Program, and Seating Information */}
-            <EventGrid
-              events={events}
-              onBookEvent={(event) => setActiveBookingEvent(event)}
-              onViewEventDetails={(event) => setActiveDetailEvent(event)}
-              wishlistIds={wishlistIds}
-              onToggleWishlist={handleToggleWishlist}
-              lang={lang}
-            />
+        ) : /* 2. Dedicated QR Scanner Page (/scanner) */
+        isScannerOpen ? (
+          <ScannerPage
+            event={mainEvent}
+            siteConfig={siteConfig}
+            onGoToAdmin={() => {
+              setIsScannerOpen(false);
+              setIsAdminOpen(true);
+              window.history.pushState(null, '', '/admin');
+            }}
+            lang={lang}
+          />
+        ) : /* 3. Admin Control Panel (/admin) */
+        isAdminOpen ? (
+          <AdminPage
+            event={mainEvent}
+            siteConfig={siteConfig}
+            onClose={() => {
+              setIsAdminOpen(false);
+              const cleanedPath =
+                window.location.pathname.replace(/\/admin\/?$/i, '') || '/';
+              const params = new URLSearchParams(window.location.search);
+              if (params.get('page') === 'admin') {
+                params.delete('page');
+              }
+              const qs = params.toString();
+              const cleanedHash = window.location.hash.toLowerCase().includes('admin')
+                ? ''
+                : window.location.hash;
+              window.history.replaceState(
+                null,
+                '',
+                `${cleanedPath}${qs ? `?${qs}` : ''}${cleanedHash}`
+              );
+            }}
+            lang={lang}
+          />
+        ) : /* 4. Global Maintenance Mode Gate (Public Site Only) */
+        siteConfig.site.isMaintenanceMode ? (
+          <div className="min-h-screen bg-[#EFECE6] flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+            <div className="max-w-md w-full bg-white border-2 border-[#111113] rounded-3xl p-8 shadow-brutal-lg space-y-4">
+              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center">
+                <Wrench className="w-8 h-8 text-[#111113]" />
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black text-[#111113]">
+                {isAr ? siteConfig.site.maintenanceTitleAr : siteConfig.site.maintenanceTitleEn}
+              </h1>
+              <p className="text-sm font-semibold text-[#111113]/75 leading-relaxed">
+                {isAr ? siteConfig.site.maintenanceMessageAr : siteConfig.site.maintenanceMessageEn}
+              </p>
+            </div>
           </div>
+        ) : /* 5. Full-Page Booking Form */
+        activeBookingEvent && isBookingAllowed ? (
+          <BookingModal
+            event={activeBookingEvent}
+            isOpen={true}
+            onClose={() => setActiveBookingEvent(null)}
+            onBookingConfirmed={handleBookingConfirmed}
+            onViewPass={(booking) => setActiveTicketPass(booking)}
+            onOpenLookup={siteConfig.site.lookupEnabled ? handleOpenLookup : undefined}
+            lang={lang}
+            siteConfig={siteConfig}
+          />
+        ) : /* 6. Lookup Code Page */
+        isLookupOpen && siteConfig.site.lookupEnabled ? (
+          <LookupPage
+            bookings={bookings}
+            event={mainEvent}
+            initialCode={lookupInitialCode}
+            onUpdateBooking={handleUpdateBooking}
+            onClose={() => {
+              setIsLookupOpen(false);
+              setLookupInitialCode('');
+            }}
+            lang={lang}
+            siteConfig={siteConfig}
+          />
+        ) : (
+          /* 7. Main Public Landing Page */
+          <>
+            <Header
+              lang={lang}
+              onToggleLang={() => {
+                setLang((prev) => (prev === 'ar' ? 'en' : 'ar'));
+              }}
+              bookingsCount={bookings.filter((b) => b.status === 'confirmed').length}
+              onOpenBookings={() => setIsMyBookingsOpen(true)}
+              onBookNow={() => {
+                if (isBookingAllowed) setActiveBookingEvent(mainEvent);
+              }}
+              onOpenLookup={() => handleOpenLookup('')}
+              onScrollToSection={handleScrollTo}
+              lookupEnabled={siteConfig.site.lookupEnabled}
+              isBookingAllowed={isBookingAllowed}
+            />
 
-          {/* Simple Light Footer */}
-          <Footer lang={lang} />
-        </>
-      )}
+            <div className="flex-1 flex flex-col">
+              <HeroBanner
+                onBookNow={() => {
+                  if (isBookingAllowed) setActiveBookingEvent(mainEvent);
+                }}
+                onOpenLookup={() => handleOpenLookup('')}
+                onViewDetails={() => setActiveDetailEvent(mainEvent)}
+                lang={lang}
+                siteConfig={siteConfig}
+                isCapacityFull={isCapacityFull}
+              />
 
-      {/* Electronic Boarding Pass / E-Ticket Modal with St. Mark Church branding */}
-      <TicketPassModal
-        booking={activeTicketPass}
-        isOpen={!!activeTicketPass}
-        onClose={() => setActiveTicketPass(null)}
-        lang={lang}
-      />
+              <EventGrid
+                events={events}
+                onBookEvent={(event) => {
+                  if (isBookingAllowed) setActiveBookingEvent(event);
+                }}
+                onViewEventDetails={(event) => setActiveDetailEvent(event)}
+                wishlistIds={wishlistIds}
+                onToggleWishlist={handleToggleWishlist}
+                lang={lang}
+                siteConfig={siteConfig}
+              />
+            </div>
 
-      {/* Event Details Synopsis Modal */}
-      <EventDetailModal
-        event={activeDetailEvent}
-        isOpen={!!activeDetailEvent}
-        onClose={() => setActiveDetailEvent(null)}
-        onBookNow={(event) => {
-          setActiveDetailEvent(null);
-          setActiveBookingEvent(event);
-        }}
-        lang={lang}
-      />
+            <Footer lang={lang} siteConfig={siteConfig} />
+          </>
+        )}
 
-      {/* My Bookings & Passes Drawer */}
-      <MyBookingsDrawer
-        isOpen={isMyBookingsOpen}
-        onClose={() => setIsMyBookingsOpen(false)}
-        bookings={bookings}
-        onCancelBooking={handleCancelBooking}
-        onViewTicket={(booking) => {
-          setIsMyBookingsOpen(false);
-          setActiveTicketPass(booking);
-        }}
-        lang={lang}
-      />
+        <TicketPassModal
+          booking={activeTicketPass}
+          isOpen={!!activeTicketPass}
+          onClose={() => setActiveTicketPass(null)}
+          lang={lang}
+        />
 
-    </div>
+        <EventDetailModal
+          event={activeDetailEvent}
+          isOpen={!!activeDetailEvent}
+          onClose={() => setActiveDetailEvent(null)}
+          onBookNow={(event) => {
+            setActiveDetailEvent(null);
+            if (isBookingAllowed) setActiveBookingEvent(event);
+          }}
+          lang={lang}
+        />
+
+        <MyBookingsDrawer
+          isOpen={isMyBookingsOpen}
+          onClose={() => setIsMyBookingsOpen(false)}
+          bookings={bookings}
+          onCancelBooking={handleCancelBooking}
+          onViewTicket={(booking) => {
+            setIsMyBookingsOpen(false);
+            setActiveTicketPass(booking);
+          }}
+          lang={lang}
+        />
+      </div>
     </ErrorBoundary>
   );
 }

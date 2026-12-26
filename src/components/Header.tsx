@@ -9,6 +9,8 @@ interface HeaderProps {
   onBookNow: () => void;
   onOpenLookup: () => void;
   onScrollToSection: (sectionId: string) => void;
+  lookupEnabled?: boolean;
+  isBookingAllowed?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -16,6 +18,8 @@ export const Header: React.FC<HeaderProps> = ({
   onBookNow,
   onOpenLookup,
   onScrollToSection,
+  lookupEnabled = true,
+  isBookingAllowed = true,
 }) => {
   const isAr = lang === 'ar';
   const [isVisible, setIsVisible] = useState(false);
@@ -49,23 +53,27 @@ export const Header: React.FC<HeaderProps> = ({
           {isAr ? 'الصفحة الرئيسية' : 'Home'}
         </button>
 
-        <button
-          type="button"
-          onClick={onBookNow}
-          className="relative group px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black text-[#111113] hover:bg-[#EFECE6] border-2 border-transparent hover:border-[#111113] cursor-pointer whitespace-nowrap transition-all duration-200"
-        >
-          {isAr ? 'صفحة الحجز' : 'Booking Page'}
-          <span className="absolute bottom-0.5 inset-x-3 h-0.5 bg-[#FACC15] scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-center rounded-full" />
-        </button>
+        {isBookingAllowed && (
+          <button
+            type="button"
+            onClick={onBookNow}
+            className="relative group px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black text-[#111113] hover:bg-[#EFECE6] border-2 border-transparent hover:border-[#111113] cursor-pointer whitespace-nowrap transition-all duration-200"
+          >
+            {isAr ? 'صفحة الحجز' : 'Booking Page'}
+            <span className="absolute bottom-0.5 inset-x-3 h-0.5 bg-[#FACC15] scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-center rounded-full" />
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={onOpenLookup}
-          className="relative group px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black text-[#111113] hover:bg-[#EFECE6] border-2 border-transparent hover:border-[#111113] cursor-pointer whitespace-nowrap transition-all duration-200"
-        >
-          {isAr ? 'كود التعريف' : 'Lookup Code'}
-          <span className="absolute bottom-0.5 inset-x-3 h-0.5 bg-[#FACC15] scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-center rounded-full" />
-        </button>
+        {lookupEnabled && (
+          <button
+            type="button"
+            onClick={onOpenLookup}
+            className="relative group px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-black text-[#111113] hover:bg-[#EFECE6] border-2 border-transparent hover:border-[#111113] cursor-pointer whitespace-nowrap transition-all duration-200"
+          >
+            {isAr ? 'كود التعريف' : 'Lookup Code'}
+            <span className="absolute bottom-0.5 inset-x-3 h-0.5 bg-[#FACC15] scale-x-0 group-hover:scale-x-100 transition-transform duration-300 origin-center rounded-full" />
+          </button>
+        )}
       </nav>
     </header>
   );

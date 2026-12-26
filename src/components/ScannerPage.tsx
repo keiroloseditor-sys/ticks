@@ -15,9 +15,9 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { Booking, EventItem, Language } from '../types';
+import { SiteConfig } from '../types/siteConfig';
+import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import { getBookingByCode, setBookingCheckInInDb } from '../services/bookingsDb';
-
-const ADMIN_PASSWORD = '123456';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -52,10 +52,18 @@ interface ScannerPageProps {
   event: EventItem;
   onGoToAdmin: () => void;
   lang: Language;
+  siteConfig?: SiteConfig;
 }
 
-export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, lang }) => {
+export const ScannerPage: React.FC<ScannerPageProps> = ({
+  event,
+  onGoToAdmin,
+  lang,
+  siteConfig = DEFAULT_SITE_CONFIG,
+}) => {
   const isAr = lang === 'ar';
+  const scanCfg = siteConfig.scannerControl;
+  const activePassword = siteConfig.security.scannerPassword || '123456';
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return (
@@ -142,15 +150,17 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
         const updated: Booking = { ...matched, checkedIn: true, checkedInAt: nowIso };
         setRecentCount((c) => c + 1);
 
-        try {
-          confetti({
-            particleCount: 55,
-            spread: 60,
-            origin: { y: 0.6 },
-            colors: ['#FACC15', '#16A34A', '#111113'],
-          });
-        } catch {
-          // ignore
+        if (scanCfg.celebrateConfetti) {
+          try {
+            confetti({
+              particleCount: 55,
+              spread: 60,
+              origin: { y: 0.6 },
+              colors: ['#FACC15', '#16A34A', '#111113'],
+            });
+          } catch {
+            // ignore
+          }
         }
 
         setScannedResult({
@@ -301,32 +311,32 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
   }, [cameraActive, scanFrame]);
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && scanCfg.enabled) {
       void startCamera();
     }
     return () => {
       stopCamera();
     };
-  }, [isAuthenticated, startCamera, stopCamera]);
+  }, [isAuthenticated, scanCfg.enabled, startCamera, stopCamera]);
 
   const handlePasswordSignIn = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
     const cleaned = loginPassword.trim();
     if (!cleaned) {
-      setAuthError(isAr ? 'اكتب كلمة المرور أولاً (123456).' : 'Please enter password (123456).');
+      setAuthError(isAr ? 'اكتب كلمة المرور أولاً.' : 'Please enter password.');
       return;
     }
 
     setAuthLoading(true);
     setTimeout(() => {
-      if (cleaned === ADMIN_PASSWORD) {
+      if (cleaned === activePassword) {
         localStorage.setItem('tazkarti_admin_auth', 'true');
         sessionStorage.setItem('tazkarti_admin_auth', 'true');
         setIsAuthenticated(true);
         setLoginPassword('');
       } else {
-        setAuthError(isAr ? 'كلمة المرور غير صحيحة. الباسورد هو 123456' : 'Incorrect password.');
+        setAuthError(isAr ? 'كلمة المرور غير صحيحة.' : 'Incorrect password.');
       }
       setAuthLoading(false);
     }, 250);
@@ -339,6 +349,31 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
     setIsAuthenticated(false);
   };
 
+  if (!scanCfg.enabled) {
+    return (
+      <div className="min-h-screen bg-[#111113] flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white border-2 border-[#FACC15] rounded-3xl p-6 sm:p-8 text-center space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center">
+            <Lock className="w-8 h-8 text-[#111113]" />
+          </div>
+          <h1 className="text-xl font-black text-[#111113]">
+            {isAr ? 'الماسح متوقف حالياً' : 'QR Scanner Paused'}
+          </h1>
+          <p className="text-sm font-semibold text-[#111113]/70">
+            {isAr ? scanCfg.disabledMessageAr : scanCfg.disabledMessageEn}
+          </p>
+          <button
+            type="button"
+            onClick={onGoToAdmin}
+            className="w-full py-3 rounded-xl bg-[#111113] text-[#FACC15] font-black text-sm cursor-pointer"
+          >
+            {isAr ? 'الرجوع للوحة التحكم' : 'Back to Admin'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-[#111113] flex flex-col items-center justify-center p-4 sm:p-6">
@@ -349,10 +384,10 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
 
           <div className="space-y-2">
             <h1 className="text-2xl font-black text-[#111113]">
-              {isAr ? 'ماسح التذاكر السريع · يوم الحفلة' : 'Event QR Scanner'}
+              {isAr ? scanCfg.scannerTitleAr : scanCfg.scannerTitleEn}
             </h1>
             <p className="text-sm font-semibold text-[#111113]/70">
-              {isAr ? 'اكتب كلمة المرور (123456) لفتح كاميرا الفحص' : 'Enter password (123456) to open scanner'}
+              {isAr ? 'اكتب كلمة المرور لفتح كاميرا الفحص' : 'Enter password to open scanner'}
             </p>
           </div>
 
@@ -398,7 +433,7 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
             </div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-black leading-tight truncate">
-                {isAr ? 'ماسح الـ QR المستقل · يوم الحفلة' : 'Standalone Event QR Scanner'}
+                {isAr ? scanCfg.scannerTitleAr : scanCfg.scannerTitleEn}
               </h1>
               <p className="text-[11px] font-semibold text-white/65 truncate">
                 {isAr
@@ -467,39 +502,41 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
           </div>
 
           {/* Manual 4-digit Code Entry */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (manualCode.length === 4 && !lookupBusy) {
-                const code = manualCode;
-                setManualCode('');
-                void handleScanCode(code);
-              }
-            }}
-            className="flex gap-2 pt-1"
-          >
-            <input
-              type="text"
-              inputMode="numeric"
-              maxLength={4}
-              value={manualCode}
-              onChange={(e) => setManualCode(toEnglishDigits(e.target.value).replace(/\D/g, '').slice(0, 4))}
-              placeholder={isAr ? 'كود 4 أرقام...' : '4-digit code...'}
-              dir="ltr"
-              className="flex-1 px-4 py-3 rounded-xl bg-white/10 border-2 border-white/20 focus:border-[#FACC15] focus:outline-none text-lg font-black text-center tracking-widest text-white placeholder:text-white/40"
-            />
-            <button
-              type="submit"
-              disabled={manualCode.length !== 4 || lookupBusy}
-              className="px-6 py-3 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm disabled:opacity-40 cursor-pointer shrink-0"
+          {scanCfg.allowManualCode && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (manualCode.length === 4 && !lookupBusy) {
+                  const code = manualCode;
+                  setManualCode('');
+                  void handleScanCode(code);
+                }
+              }}
+              className="flex gap-2 pt-1"
             >
-              {lookupBusy ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : (
-                isAr ? 'فحص وتحضير ✝' : 'Check In'
-              )}
-            </button>
-          </form>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                value={manualCode}
+                onChange={(e) => setManualCode(toEnglishDigits(e.target.value).replace(/\D/g, '').slice(0, 4))}
+                placeholder={isAr ? 'كود 4 أرقام...' : '4-digit code...'}
+                dir="ltr"
+                className="flex-1 px-4 py-3 rounded-xl bg-white/10 border-2 border-white/20 focus:border-[#FACC15] focus:outline-none text-lg font-black text-center tracking-widest text-white placeholder:text-white/40"
+              />
+              <button
+                type="submit"
+                disabled={manualCode.length !== 4 || lookupBusy}
+                className="px-6 py-3 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                {lookupBusy ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  isAr ? 'فحص وتحضير ✝' : 'Check In'
+                )}
+              </button>
+            </form>
+          )}
         </div>
 
         {/* Live Scan Result Card */}
@@ -604,7 +641,7 @@ export const ScannerPage: React.FC<ScannerPageProps> = ({ event, onGoToAdmin, la
                   <span>{isAr ? 'مسح التذكرة التالية' : 'Scan Next Ticket'}</span>
                 </button>
 
-                {scannedResult.booking?.checkedIn && (
+                {scanCfg.allowUndo && scannedResult.booking?.checkedIn && (
                   <button
                     type="button"
                     onClick={() => void handleUndoCheckIn(scannedResult.booking!)}

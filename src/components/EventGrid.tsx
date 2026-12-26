@@ -1,18 +1,7 @@
 import React from 'react';
 import { EventItem, Language } from '../types';
-import { formatCurrency } from '../utils/seatGenerator';
-import { ScrollReveal } from './ScrollReveal';
-import { BookNowButton } from './BookNowButton';
+import { SiteConfig } from '../types/siteConfig';
 import { ProgramBanner } from './ProgramBanner';
-import { 
-  Calendar, 
-  MapPin, 
-  Clock, 
-  Star, 
-  Ticket, 
-  Info,
-  CheckCircle2
-} from 'lucide-react';
 
 interface EventGridProps {
   events: EventItem[];
@@ -21,25 +10,21 @@ interface EventGridProps {
   wishlistIds: string[];
   onToggleWishlist: (eventId: string) => void;
   lang: Language;
+  siteConfig?: SiteConfig;
 }
 
 export const EventGrid: React.FC<EventGridProps> = ({
   events,
-  onBookEvent,
-  onViewEventDetails,
-  wishlistIds,
-  onToggleWishlist,
   lang,
+  siteConfig,
 }) => {
-  const isAr = lang === 'ar';
   const mainEvent = events[0];
-
   if (!mainEvent) return null;
+  if (siteConfig && !siteConfig.program.showProgramSection) return null;
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-8 py-8 sm:py-12 flex-1 w-full space-y-8 sm:space-y-10">
-      {/* EVENT PROGRAM BANNER */}
-      <ProgramBanner lang={lang} />
+      <ProgramBanner lang={lang} siteConfig={siteConfig} />
     </div>
   );
 };

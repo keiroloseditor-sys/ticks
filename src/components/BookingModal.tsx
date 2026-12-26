@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { Footer } from './Footer';
 import { AnimatedTicketCard } from './AnimatedTicketCard';
-import { AREA_OPTIONS } from '../data/areas';
+import { SiteConfig } from '../types/siteConfig';
+import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import { createBookingInDb } from '../services/bookingsDb';
 
 interface BookingModalProps {
@@ -25,6 +26,7 @@ interface BookingModalProps {
   onViewPass?: (booking: Booking) => void;
   onOpenLookup?: (code: string) => void;
   lang: Language;
+  siteConfig?: SiteConfig;
 }
 
 export const BookingModal: React.FC<BookingModalProps> = ({
@@ -34,8 +36,12 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onBookingConfirmed,
   onOpenLookup,
   lang,
+  siteConfig = DEFAULT_SITE_CONFIG,
 }) => {
   const isAr = lang === 'ar';
+  const cfgForm = siteConfig.form;
+  const cfgSite = siteConfig.site;
+  const areaList = cfgForm.areas.length > 0 ? cfgForm.areas : DEFAULT_SITE_CONFIG.form.areas;
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -79,11 +85,11 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       !cleanName ||
       !cleanPhone ||
       !gender ||
-      (gender === 'male' && isDeacon === null) ||
+      (gender === 'male' && cfgForm.showDeaconQuestion && isDeacon === null) ||
       !cleanArea ||
-      !cleanAddress ||
-      !cleanAge ||
-      !statusType
+      (cfgForm.showAddressField && !cleanAddress) ||
+      (cfgForm.showAgeField && !cleanAge) ||
+      (cfgForm.showStatusTypeField && !statusType)
     ) {
       setErrorMsg(
         isAr
@@ -107,19 +113,22 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       return;
     }
 
-    if (cleanAddress.length < 2 || cleanAddress.length > 240) {
+    if (cfgForm.showAddressField && (cleanAddress.length < 2 || cleanAddress.length > 240)) {
       setErrorMsg(
         isAr ? 'يرجى كتابة العنوان بشكل صحيح' : 'Please enter a valid address'
       );
       return;
     }
 
-    const parsedAge = Number(cleanAge);
-    if (!Number.isFinite(parsedAge) || parsedAge < 10 || parsedAge > 99) {
+    const parsedAge = cfgForm.showAgeField ? Number(cleanAge) : 20;
+    if (
+      cfgForm.showAgeField &&
+      (!Number.isFinite(parsedAge) || parsedAge < cfgForm.minAge || parsedAge > cfgForm.maxAge)
+    ) {
       setErrorMsg(
         isAr
-          ? 'يرجى كتابة سن صحيح'
-          : 'Please enter a valid age'
+          ? `يرجى كتابة سن صحيح (${cfgForm.minAge} - ${cfgForm.maxAge})`
+          : `Please enter a valid age (${cfgForm.minAge} - ${cfgForm.maxAge})`
       );
       return;
     }
@@ -130,13 +139,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       const booking = await createBookingInDb(event, {
         fullName: cleanName,
         phone: cleanPhone,
-        secondaryPhone: secondaryPhone.trim(),
+        secondaryPhone: cfgForm.showSecondaryPhone ? secondaryPhone.trim() : '',
         gender,
-        isDeacon: gender === 'male' ? Boolean(isDeacon) : false,
+        isDeacon: gender === 'male' && cfgForm.showDeaconQuestion ? Boolean(isDeacon) : false,
         area: cleanArea,
-        address: cleanAddress,
+        address: cfgForm.showAddressField ? cleanAddress : 'غير محدد',
         age: String(parsedAge),
-        statusType,
+        statusType: cfgForm.showStatusTypeField && statusType ? statusType : 'student',
       });
 
       setConfirmedBooking(booking);
@@ -212,8 +221,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
           <p className="text-xs sm:text-base font-bold text-[#111113]/75">
             {isAr
-              ? 'اجتماع الشباب والخريجين · كنيسة الملاك روفائيل بالعشرين فيصل'
-              : 'Youth & Graduates Meeting · Archangel Raphael Church, El-Eshreen Faisal'}
+              ? `${cfgSite.heroSubtitleAr} · ${cfgSite.churchNameAr}`
+              : `${cfgSite.heroSubtitleEn} · ${cfgSite.churchNameEn}`}
           </p>
 
           {/* Compact 3-Column Event Summary */}
@@ -221,19 +230,19 @@ export const BookingModal: React.FC<BookingModalProps> = ({
             <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-w-0 border-e border-[#111113]/12 sm:border-e-0">
               <Calendar className="w-4 h-4 shrink-0 text-[#CA8A04]" />
               <span className="text-[11px] sm:text-xs font-black text-[#111113] leading-tight">
-                {isAr ? 'الخميس ١٤ يناير ٢٠٢٧' : 'Thu, Jan 14, 2027'}
+                {isAr ? cfgSite.eventDateAr : cfgSite.eventDateEn}
               </span>
             </div>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-w-0 border-e border-[#111113]/12 sm:border-e-0">
               <Clock className="w-4 h-4 shrink-0 text-[#CA8A04]" />
               <span className="text-[11px] sm:text-xs font-black text-[#111113] leading-tight tabular-nums">
-                {isAr ? '06:30 مساءً' : '06:30 PM'}
+                {isAr ? cfgSite.eventTimeAr : cfgSite.eventTimeEn}
               </span>
             </div>
             <div className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 min-w-0">
               <MapPin className="w-4 h-4 shrink-0 text-[#CA8A04]" />
               <span className="text-[11px] sm:text-xs font-black text-[#111113] leading-tight">
-                {isAr ? 'مسرح الكنيسة' : 'Church Theatre'}
+                {isAr ? cfgSite.venueShortAr : cfgSite.venueShortEn}
               </span>
             </div>
           </div>
@@ -267,7 +276,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className={`grid grid-cols-1 ${cfgForm.showSecondaryPhone ? 'sm:grid-cols-2' : ''} gap-4`}>
                   <div>
                     <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
                       {isAr ? 'رقم الموبايل' : 'Mobile Number'} *
@@ -282,18 +291,20 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
-                      {isAr ? 'رقم موبايل آخر / واتساب (اختياري)' : 'Alt Mobile / WhatsApp (Optional)'}
-                    </label>
-                    <input
-                      type="tel"
-                      value={secondaryPhone}
-                      onChange={(e) => setSecondaryPhone(e.target.value)}
-                      placeholder={isAr ? '012 1234 5678' : '+20 12 1234 5678'}
-                      className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors tabular-nums"
-                    />
-                  </div>
+                  {cfgForm.showSecondaryPhone && (
+                    <div>
+                      <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
+                        {isAr ? 'رقم موبايل آخر / واتساب (اختياري)' : 'Alt Mobile / WhatsApp (Optional)'}
+                      </label>
+                      <input
+                        type="tel"
+                        value={secondaryPhone}
+                        onChange={(e) => setSecondaryPhone(e.target.value)}
+                        placeholder={isAr ? '012 1234 5678' : '+20 12 1234 5678'}
+                        className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors tabular-nums"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Gender Selection */}
@@ -335,7 +346,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                 </div>
 
                 {/* Conditional Deacon Question for Male */}
-                {gender === 'male' && (
+                {gender === 'male' && cfgForm.showDeaconQuestion && (
                   <div className="anim-step-in p-4 rounded-xl bg-[#EFECE6]/70 border-2 border-[#111113]">
                     <label className="block text-xs sm:text-sm font-black text-[#111113] mb-2">
                       {isAr ? 'هل أنت شماس؟' : 'Are you a Deacon?'} *
@@ -377,17 +388,17 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                     {isAr ? 'المنطقة' : 'Area / District'} *
                   </label>
                   <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                    {AREA_OPTIONS.map((option, idx) => {
+                    {areaList.map((option, idx) => {
                       const isSelected = area === option.value;
-                      const isLast = idx === AREA_OPTIONS.length - 1;
+                      const isLastOdd = idx === areaList.length - 1 && areaList.length % 2 === 1;
                       return (
                         <button
-                          key={option.value}
+                          key={`${option.value}-${idx}`}
                           type="button"
                           onClick={() => setArea(option.value)}
                           aria-pressed={isSelected}
                           className={`py-3 px-3 sm:px-4 rounded-xl border-2 border-[#111113] text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center leading-snug ${
-                            isLast ? 'col-span-2' : ''
+                            isLastOdd ? 'col-span-2' : ''
                           } ${
                             isSelected
                               ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm -translate-y-0.5'
@@ -402,72 +413,80 @@ export const BookingModal: React.FC<BookingModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="sm:col-span-1">
-                    <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
-                      {isAr ? 'السن' : 'Age'} *
-                    </label>
-                    <input
-                      type="number"
-                      required
-                      min={10}
-                      max={99}
-                      value={age}
-                      onChange={(e) => setAge(e.target.value)}
-                      placeholder={isAr ? 'مثال: 22' : 'e.g. 22'}
-                      className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors tabular-nums"
-                    />
-                  </div>
+                {(cfgForm.showAgeField || cfgForm.showAddressField) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {cfgForm.showAgeField && (
+                      <div className={cfgForm.showAddressField ? 'sm:col-span-1' : 'sm:col-span-3'}>
+                        <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
+                          {isAr ? 'السن' : 'Age'} *
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min={cfgForm.minAge}
+                          max={cfgForm.maxAge}
+                          value={age}
+                          onChange={(e) => setAge(e.target.value)}
+                          placeholder={isAr ? 'مثال: 22' : 'e.g. 22'}
+                          className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors tabular-nums"
+                        />
+                      </div>
+                    )}
 
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
-                      {isAr ? 'العنوان بالتفصيل' : 'Address'} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder={isAr ? 'اسم الشارع ورقم العمارة والدور' : 'Street name, building & floor'}
-                      className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors"
-                    />
+                    {cfgForm.showAddressField && (
+                      <div className={cfgForm.showAgeField ? 'sm:col-span-2' : 'sm:col-span-3'}>
+                        <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
+                          {isAr ? 'العنوان بالتفصيل' : 'Address'} *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder={isAr ? 'اسم الشارع ورقم العمارة والدور' : 'Street name, building & floor'}
+                          className="w-full px-4 py-3.5 rounded-xl border-2 border-[#111113] bg-[#F8F7F4] text-[#111113] text-sm sm:text-base font-semibold focus:outline-none focus:ring-2 focus:ring-[#FACC15] focus:bg-white transition-colors"
+                        />
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
 
                 {/* Student / Graduate Selection */}
-                <div>
-                  <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
-                    {isAr ? 'طالب جامعي أم خريج؟' : 'University Student or Graduate?'} *
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setStatusType('student')}
-                      aria-pressed={statusType === 'student'}
-                      className={`py-3 px-4 rounded-xl border-2 border-[#111113] text-sm sm:text-base font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                        statusType === 'student'
-                          ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm -translate-y-0.5'
-                          : 'bg-[#F8F7F4] text-[#111113]/80 hover:bg-white'
-                      }`}
-                    >
-                      {statusType === 'student' && <Check className="w-4 h-4 stroke-[3]" />}
-                      <span>{isAr ? 'طالب جامعي' : 'Student'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStatusType('graduate')}
-                      aria-pressed={statusType === 'graduate'}
-                      className={`py-3 px-4 rounded-xl border-2 border-[#111113] text-sm sm:text-base font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
-                        statusType === 'graduate'
-                          ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm -translate-y-0.5'
-                          : 'bg-[#F8F7F4] text-[#111113]/80 hover:bg-white'
-                      }`}
-                    >
-                      {statusType === 'graduate' && <Check className="w-4 h-4 stroke-[3]" />}
-                      <span>{isAr ? 'خريج' : 'Graduate'}</span>
-                    </button>
+                {cfgForm.showStatusTypeField && (
+                  <div>
+                    <label className="block text-xs sm:text-sm font-black text-[#111113] mb-1.5">
+                      {isAr ? 'طالب جامعي أم خريج؟' : 'University Student or Graduate?'} *
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setStatusType('student')}
+                        aria-pressed={statusType === 'student'}
+                        className={`py-3 px-4 rounded-xl border-2 border-[#111113] text-sm sm:text-base font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                          statusType === 'student'
+                            ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm -translate-y-0.5'
+                            : 'bg-[#F8F7F4] text-[#111113]/80 hover:bg-white'
+                        }`}
+                      >
+                        {statusType === 'student' && <Check className="w-4 h-4 stroke-[3]" />}
+                        <span>{isAr ? 'طالب جامعي' : 'Student'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatusType('graduate')}
+                        aria-pressed={statusType === 'graduate'}
+                        className={`py-3 px-4 rounded-xl border-2 border-[#111113] text-sm sm:text-base font-black transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                          statusType === 'graduate'
+                            ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm -translate-y-0.5'
+                            : 'bg-[#F8F7F4] text-[#111113]/80 hover:bg-white'
+                        }`}
+                      >
+                        {statusType === 'graduate' && <Check className="w-4 h-4 stroke-[3]" />}
+                        <span>{isAr ? 'خريج' : 'Graduate'}</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
 
@@ -584,7 +603,7 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         )}
       </main>
 
-      <Footer lang={lang} />
+      <Footer lang={lang} siteConfig={siteConfig} />
     </div>
   );
 };

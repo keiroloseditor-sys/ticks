@@ -934,3 +934,56 @@ body {
     padding: 20px;
   }
 }
+
+/* Developer Theme Presets */
+[data-site-theme="royal"] {
+  --bg: #F3F6FA;
+  --accent: #2563EB;
+}
+[data-site-theme="royal"] .btn-editorial {
+  background-color: #2563EB;
+  color: #FFFFFF;
+}
+[data-site-theme="royal"] .btn-editorial:hover:not(:disabled) {
+  color: #FFFFFF;
+}
+
+[data-site-theme="emerald"] {
+  --bg: #F2FAF6;
+  --accent: #10B981;
+}
+[data-site-theme="emerald"] .btn-editorial {
+  background-color: #10B981;
+  color: #062E22;
+}
+[data-site-theme="emerald"] .btn-editorial:hover:not(:disabled) {
+  color: #6EE7B7;
+}
+
+[data-site-theme="crimson"] {
+  --bg: #FDF5F5;
+  --accent: #E11D48;
+}
+[data-site-theme="crimson"] .btn-editorial {
+  background-color: #E11D48;
+  color: #FFFFFF;
+}
+[data-site-theme="crimson"] .btn-editorial:hover:not(:disabled) {
+  color: #FDA4AF;
+}
+
+[data-site-theme="midnight"] {
+  --bg: #F4F4F5;
+  --accent: #18181B;
+}
+[data-site-theme="midnight"] .btn-editorial {
+  background-color: #18181B;
+  color: #FACC15;
+}
+[data-site-theme="midnight"] .btn-editorial::before {
+  background-color: #FACC15;
+}
+[data-site-theme="midnight"] .btn-editorial:hover:not(:disabled) {
+  color: #111113;
+}
+

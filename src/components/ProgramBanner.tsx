@@ -310,20 +310,57 @@ const StageArtwork: React.FC<{ id: SegmentId }> = ({ id }) => {
   );
 };
 
-export const ProgramBanner: React.FC<ProgramBannerProps> = ({ lang }) => {
+export const ProgramBanner: React.FC<ProgramBannerProps & { siteConfig?: import('../types/siteConfig').SiteConfig }> = ({
+  lang,
+  siteConfig,
+}) => {
   const isAr = lang === 'ar';
+  const programCfg = siteConfig?.program;
+  const activeSegments: ProgramSegment[] = (programCfg?.segments?.length
+    ? programCfg.segments.map((seg) => ({
+        id: seg.visualType,
+        number: seg.number,
+        titleAr: seg.titleAr,
+        titleEn: seg.titleEn,
+        kickerAr: seg.kickerAr,
+        kickerEn: seg.kickerEn,
+        descAr: seg.descAr,
+        descEn: seg.descEn,
+        stageBg:
+          seg.visualType === 'blacklight'
+            ? 'bg-[#111113]'
+            : seg.visualType === 'sketch'
+            ? 'bg-[#FACC15]'
+            : 'bg-[#EFECE6]',
+        stageText: seg.visualType === 'blacklight' ? 'text-[#FFFFFF]' : 'text-[#111113]',
+        stageMuted:
+          seg.visualType === 'blacklight'
+            ? 'text-[#FACC15]'
+            : seg.visualType === 'sketch'
+            ? 'text-[#111113]/75'
+            : 'text-[#CA8A04]',
+      }))
+    : SEGMENTS);
+
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
+  const safeIndex = activeIndex < activeSegments.length ? activeIndex : 0;
+
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || activeSegments.length <= 1) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % SEGMENTS.length);
+      setActiveIndex((prev) => (prev + 1) % activeSegments.length);
     }, AUTO_CYCLE_MS);
     return () => window.clearInterval(timer);
-  }, [isPaused, activeIndex]);
+  }, [isPaused, safeIndex, activeSegments.length]);
 
-  const activeSegment = SEGMENTS[activeIndex];
+  if (programCfg && !programCfg.showProgramSection) {
+    return null;
+  }
+
+  const activeSegment = activeSegments[safeIndex];
+  const totalCountStr = String(activeSegments.length).padStart(2, '0');
 
   return (
     <ScrollReveal>
@@ -341,52 +378,40 @@ export const ProgramBanner: React.FC<ProgramBannerProps> = ({ lang }) => {
         >
           <div className="min-w-0">
             <span className="text-[11px] sm:text-xs font-black text-[#CA8A04] tracking-wide block mb-0.5">
-              {isAr ? 'برنامج الحفلة' : 'Event Program'}
+              {isAr
+                ? programCfg?.sectionKickerAr || 'برنامج الحفلة'
+                : programCfg?.sectionKickerEn || 'Event Program'}
             </span>
             <h2 className="text-xl sm:text-2xl lg:text-[30px] font-black text-[#111113] leading-tight">
-              {isAr ? (
-                <>
-                  فقرات{' '}
-                  <span className="relative inline-block isolate">
-                    <span className="relative z-10">حفلة العيد</span>
-                    <span
-                      aria-hidden="true"
-                      className="anim-highlighter absolute inset-x-[-0.1em] bottom-[0.04em] h-[0.26em] bg-[#FBE165] z-0"
-                    />
-                  </span>
-                </>
-              ) : (
-                <>
-                  Feast{' '}
-                  <span className="relative inline-block isolate">
-                    <span className="relative z-10">Program</span>
-                    <span
-                      aria-hidden="true"
-                      className="anim-highlighter absolute inset-x-[-0.1em] bottom-[0.04em] h-[0.26em] bg-[#FBE165] z-0"
-                    />
-                  </span>
-                </>
-              )}
+              <span className="relative inline-block isolate">
+                <span className="relative z-10">
+                  {isAr
+                    ? programCfg?.sectionTitleAr || 'فقرات حفلة العيد'
+                    : programCfg?.sectionTitleEn || 'Feast Program'}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="anim-highlighter absolute inset-x-[-0.1em] bottom-[0.04em] h-[0.26em] bg-[#FBE165] z-0"
+                />
+              </span>
             </h2>
           </div>
 
           <span className="font-mono text-xs sm:text-sm font-black text-[#111113]/55 whitespace-nowrap shrink-0 tabular-nums pb-0.5">
-            {isAr ? `${activeSegment.number} / 03` : `${activeSegment.number} / 03`}
+            {`${activeSegment.number} / ${totalCountStr}`}
           </span>
         </div>
 
         {/* Asymmetric Interactive Split Playbill */}
         <div className="grid grid-cols-1 sm:grid-cols-12">
-          {/* Live Animated Stage Frame (first on mobile, end column on desktop) */}
+          {/* Live Animated Stage Frame */}
           <div
             className={`sm:col-span-5 sm:order-2 relative h-[220px] sm:h-auto sm:min-h-[340px] border-b-2 sm:border-b-0 sm:border-s-2 border-[#111113] transition-colors duration-500 flex flex-col justify-between overflow-hidden ${activeSegment.stageBg}`}
           >
-            {/* Stage Art Scene */}
-            <div key={activeSegment.id} className="anim-stage-scene flex-1 w-full relative">
+            <div key={`${activeSegment.id}-${safeIndex}`} className="anim-stage-scene flex-1 w-full relative">
               <StageArtwork id={activeSegment.id} />
             </div>
 
-            {/* Clean Stage Footer Caption */}
             <div
               className={`relative z-10 px-5 py-3.5 flex items-baseline justify-between gap-2 border-t ${
                 activeSegment.id === 'blacklight'
@@ -395,7 +420,7 @@ export const ProgramBanner: React.FC<ProgramBannerProps> = ({ lang }) => {
               }`}
             >
               <span
-                key={`cap-${activeSegment.id}`}
+                key={`cap-${activeSegment.id}-${safeIndex}`}
                 className={`anim-stage-scene text-xs sm:text-[13px] font-black leading-tight ${activeSegment.stageText}`}
               >
                 {isAr ? activeSegment.kickerAr : activeSegment.kickerEn}
@@ -410,11 +435,11 @@ export const ProgramBanner: React.FC<ProgramBannerProps> = ({ lang }) => {
 
           {/* Interactive Segment Selector List */}
           <div className="sm:col-span-7 sm:order-1 flex flex-col">
-            {SEGMENTS.map((segment, index) => {
-              const isActive = index === activeIndex;
+            {activeSegments.map((segment, index) => {
+              const isActive = index === safeIndex;
               return (
                 <button
-                  key={segment.id}
+                  key={`${segment.number}-${index}`}
                   type="button"
                   onClick={() => setActiveIndex(index)}
                   aria-pressed={isActive}
@@ -455,19 +480,17 @@ export const ProgramBanner: React.FC<ProgramBannerProps> = ({ lang }) => {
                     </span>
                   </div>
 
-                  {/* Description — always visible so nothing feels hidden, highlighted cleanly when active */}
                   <p
-                    className={`mt-1.5 text-[12.5px] sm:text-[13.5px] font-semibold leading-relaxed transition-colors duration-250 ${
-                      isAr ? 'ps-7 sm:ps-8' : 'ps-7 sm:ps-8'
-                    } ${isActive ? 'text-[#111113]/80' : 'text-[#111113]/45'}`}
+                    className={`mt-1.5 text-[12.5px] sm:text-[13.5px] font-semibold leading-relaxed transition-colors duration-250 ps-7 sm:ps-8 ${
+                      isActive ? 'text-[#111113]/80' : 'text-[#111113]/45'
+                    }`}
                   >
                     {isAr ? segment.descAr : segment.descEn}
                   </p>
 
-                  {/* Smooth Auto-Cycle Progress Bar on Active Row */}
                   {isActive && !isPaused && (
                     <span
-                      key={`bar-${activeIndex}`}
+                      key={`bar-${safeIndex}`}
                       aria-hidden="true"
                       className="prog-bar-fill pointer-events-none absolute bottom-0 inset-x-0 h-[4px] bg-[#FACC15]"
                     />

@@ -13,7 +13,8 @@ import {
 import { AnimatedTicketCard } from './AnimatedTicketCard';
 import { buildBookingQRPayload } from './RealQRCode';
 import { Footer } from './Footer';
-import { AREA_OPTIONS } from '../data/areas';
+import { SiteConfig } from '../types/siteConfig';
+import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import { getBookingByCode, updateBookingInDb } from '../services/bookingsDb';
 
 interface LookupPageProps {
@@ -23,6 +24,7 @@ interface LookupPageProps {
   onUpdateBooking: (updated: Booking) => void;
   onClose: () => void;
   lang: Language;
+  siteConfig?: SiteConfig;
 }
 
 export const LookupPage: React.FC<LookupPageProps> = ({
@@ -32,8 +34,11 @@ export const LookupPage: React.FC<LookupPageProps> = ({
   onUpdateBooking,
   onClose,
   lang,
+  siteConfig = DEFAULT_SITE_CONFIG,
 }) => {
   const isAr = lang === 'ar';
+  const areaList = siteConfig.form.areas.length > 0 ? siteConfig.form.areas : DEFAULT_SITE_CONFIG.form.areas;
+  const allowUserEdit = siteConfig.form.allowUserEditBooking;
 
   const [codeInput, setCodeInput] = useState(initialCode);
   const [matchedBooking, setMatchedBooking] = useState<Booking | null>(() => {
@@ -350,34 +355,35 @@ export const LookupPage: React.FC<LookupPageProps> = ({
         {/* Found Booking View */}
         {matchedBooking && (
           <div className="anim-step-in space-y-6">
-            {/* Segmented Switch: Ticket & QR vs Edit Details */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#EFECE6] border-2 border-[#111113] rounded-2xl max-w-md mx-auto shadow-brutal-sm">
-              <button
-                type="button"
-                onClick={() => setActiveTab('ticket')}
-                className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                  activeTab === 'ticket'
-                    ? 'bg-[#111113] text-[#FACC15] shadow-sm'
-                    : 'text-[#111113]/75 hover:text-[#111113]'
-                }`}
-              >
-                <Ticket className="w-4 h-4 shrink-0" />
-                <span>{isAr ? 'تذكرتي والـ QR' : 'Ticket & QR'}</span>
-              </button>
+            {allowUserEdit && (
+              <div className="grid grid-cols-2 gap-2 p-1.5 bg-[#EFECE6] border-2 border-[#111113] rounded-2xl max-w-md mx-auto shadow-brutal-sm">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ticket')}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    activeTab === 'ticket'
+                      ? 'bg-[#111113] text-[#FACC15] shadow-sm'
+                      : 'text-[#111113]/75 hover:text-[#111113]'
+                  }`}
+                >
+                  <Ticket className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'تذكرتي والـ QR' : 'Ticket & QR'}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('edit')}
-                className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                  activeTab === 'edit'
-                    ? 'bg-[#FACC15] text-[#111113] border border-[#111113]'
-                    : 'text-[#111113]/75 hover:text-[#111113]'
-                }`}
-              >
-                <Pencil className="w-4 h-4 shrink-0" />
-                <span>{isAr ? 'تعديل البيانات' : 'Edit Details'}</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('edit')}
+                  className={`py-2.5 px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                    activeTab === 'edit'
+                      ? 'bg-[#FACC15] text-[#111113] border border-[#111113]'
+                      : 'text-[#111113]/75 hover:text-[#111113]'
+                  }`}
+                >
+                  <Pencil className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'تعديل البيانات' : 'Edit Details'}</span>
+                </button>
+              </div>
+            )}
 
             {activeTab === 'ticket' ? (
               <AnimatedTicketCard booking={matchedBooking} lang={lang} />
@@ -513,17 +519,17 @@ export const LookupPage: React.FC<LookupPageProps> = ({
                       {isAr ? 'المنطقة' : 'Area'}
                     </label>
                     <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                      {AREA_OPTIONS.map((option, idx) => {
+                      {areaList.map((option, idx) => {
                         const isSelected = area === option.value;
-                        const isLast = idx === AREA_OPTIONS.length - 1;
+                        const isLastOdd = idx === areaList.length - 1 && areaList.length % 2 === 1;
                         return (
                           <button
-                            key={option.value}
+                            key={`${option.value}-${idx}`}
                             type="button"
                             onClick={() => setArea(option.value)}
                             aria-pressed={isSelected}
                             className={`py-3 px-3 sm:px-4 rounded-xl border-2 border-[#111113] text-xs sm:text-sm font-black transition-all cursor-pointer flex items-center justify-center gap-1.5 text-center leading-snug ${
-                              isLast ? 'col-span-2' : ''
+                              isLastOdd ? 'col-span-2' : ''
                             } ${
                               isSelected
                                 ? 'bg-[#FACC15] text-[#111113] shadow-brutal-sm'
@@ -648,7 +654,7 @@ export const LookupPage: React.FC<LookupPageProps> = ({
         )}
       </main>
 
-      <Footer lang={lang} />
+      <Footer lang={lang} siteConfig={siteConfig} />
     </div>
   );
 };

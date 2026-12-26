@@ -21,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import { Booking, EventItem, Language } from '../types';
+import { SiteConfig } from '../types/siteConfig';
+import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import {
   deleteBookingInDb,
   listAllBookingsForAdmin,
@@ -28,9 +30,6 @@ import {
   subscribeToAllBookingsForAdmin,
   updateBookingInDb,
 } from '../services/bookingsDb';
-import { AREA_OPTIONS } from '../data/areas';
-
-const ADMIN_PASSWORD = '123456';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -56,14 +55,23 @@ interface AdminPageProps {
   event: EventItem;
   onClose: () => void;
   lang: Language;
+  siteConfig?: SiteConfig;
 }
 
 type AdminTab = 'list' | 'event-day';
 
-export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) => {
+export const AdminPage: React.FC<AdminPageProps> = ({
+  event,
+  onClose,
+  lang,
+  siteConfig = DEFAULT_SITE_CONFIG,
+}) => {
   const isAr = lang === 'ar';
+  const adminCfg = siteConfig.adminControl;
+  const activePassword = siteConfig.security.adminPassword || '123456';
+  const areaList = siteConfig.form.areas.length > 0 ? siteConfig.form.areas : DEFAULT_SITE_CONFIG.form.areas;
 
-  // Auth state with password 123456 (persisted in localStorage & sessionStorage so /scanner new tab stays signed in)
+  // Auth state (persisted in localStorage & sessionStorage so /scanner new tab stays signed in)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
     return (
       localStorage.getItem('tazkarti_admin_auth') === 'true' ||
@@ -75,7 +83,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   const [authLoading, setAuthLoading] = useState(false);
 
   // Dashboard tabs
-  const [activeTab, setActiveTab] = useState<AdminTab>('list');
+  const [activeTab, setActiveTab] = useState<AdminTab>(() =>
+    adminCfg.showListTab ? 'list' : 'event-day'
+  );
+  useEffect(() => {
+    if (activeTab === 'list' && !adminCfg.showListTab && adminCfg.showEventDayTab) {
+      setActiveTab('event-day');
+    } else if (activeTab === 'event-day' && !adminCfg.showEventDayTab && adminCfg.showListTab) {
+      setActiveTab('list');
+    }
+  }, [activeTab, adminCfg.showListTab, adminCfg.showEventDayTab]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState('');
@@ -101,7 +118,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     secondaryPhone: '',
     gender: 'male' as 'male' | 'female',
     isDeacon: false,
-    area: AREA_OPTIONS[0].value,
+    area: areaList[0].value,
     address: '',
     age: '20',
     statusType: 'student' as 'student' | 'graduate',
@@ -245,7 +262,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       secondaryPhone: booking.attendee.secondaryPhone || '',
       gender: (booking.attendee.gender === 'female' ? 'female' : 'male') as 'male' | 'female',
       isDeacon: Boolean(booking.attendee.isDeacon),
-      area: booking.attendee.area || AREA_OPTIONS[0].value,
+      area: booking.attendee.area || areaList[0].value,
       address: booking.attendee.address || '',
       age: booking.attendee.age || '20',
       statusType: (booking.attendee.statusType === 'graduate' ? 'graduate' : 'student') as
@@ -296,21 +313,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     const cleaned = loginPassword.trim();
     if (!cleaned) {
       setAuthError(
-        isAr ? 'اكتب كلمة المرور أولاً (123456).' : 'Please enter the password (123456).'
+        isAr ? 'اكتب كلمة المرور أولاً.' : 'Please enter the password.'
       );
       return;
     }
 
     setAuthLoading(true);
     setTimeout(() => {
-      if (cleaned === ADMIN_PASSWORD) {
+      if (cleaned === activePassword) {
         localStorage.setItem('tazkarti_admin_auth', 'true');
         sessionStorage.setItem('tazkarti_admin_auth', 'true');
         setIsAdminAuthenticated(true);
         setLoginPassword('');
       } else {
         setAuthError(
-          isAr ? 'كلمة المرور غير صحيحة. الباسورد هو 123456' : 'Incorrect password. Password is 123456'
+          isAr ? 'كلمة المرور غير صحيحة.' : 'Incorrect password.'
         );
       }
       setAuthLoading(false);
@@ -396,6 +413,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     return bookings.filter((b) => !b.checkedIn && b.status !== 'cancelled');
   }, [bookings]);
 
+  // Disabled by Developer Gate
+  if (!adminCfg.enabled) {
+    return (
+      <div className="min-h-screen bg-[#EFECE6] flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-md bg-white border-2 border-[#111113] rounded-3xl shadow-[6px_6px_0px_#111113] p-6 sm:p-8 text-center space-y-5">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-100 border-2 border-[#111113] flex items-center justify-center">
+            <Lock className="w-8 h-8 text-[#111113]" />
+          </div>
+          <h1 className="text-xl font-black text-[#111113]">
+            {isAr ? 'لوحة التحكم متوقفة مؤقتاً' : 'Control Panel Paused'}
+          </h1>
+          <p className="text-sm font-semibold text-[#111113]/75 leading-relaxed">
+            {isAr ? adminCfg.disabledMessageAr : adminCfg.disabledMessageEn}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-3 px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm border-2 border-[#111113] cursor-pointer"
+          >
+            {isAr ? 'الرجوع للموقع' : 'Back to Website'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Auth Gate Screen
   if (!isAdminAuthenticated) {
     return (
@@ -407,12 +450,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
 
           <div className="space-y-2">
             <h1 className="text-2xl font-black text-[#111113]">
-              {isAr ? 'لوحة التحكم · حفلة العيد 2027' : 'Admin Control Panel'}
+              {isAr ? adminCfg.panelTitleAr : adminCfg.panelTitleEn}
             </h1>
             <p className="text-sm font-semibold text-[#111113]/70 leading-relaxed">
               {isAr
-                ? 'اكتب كلمة المرور (123456) للدخول إلى لوحة التحكم وإدارة الحجوزات.'
-                : 'Enter password (123456) to access the control panel.'}
+                ? 'اكتب كلمة المرور للدخول إلى لوحة التحكم وإدارة الحجوزات.'
+                : 'Enter password to access the control panel.'}
             </p>
           </div>
 
@@ -478,12 +521,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             </div>
             <div className="min-w-0">
               <h1 className="text-base sm:text-lg font-black leading-tight truncate">
-                {isAr ? 'لوحة التحكم الإدارية' : 'Admin Control Panel'}
+                {isAr ? adminCfg.panelTitleAr : adminCfg.panelTitleEn}
               </h1>
               <p className="text-[11px] sm:text-xs font-semibold text-white/70 truncate">
-                {isAr
-                  ? 'حفلة العيد 2027 · كنيسة الملاك روفائيل'
-                  : 'Feast Celebration 2027 · Archangel Raphael Church'}
+                {isAr ? adminCfg.panelSubtitleAr : adminCfg.panelSubtitleEn}
               </p>
             </div>
           </div>
@@ -529,47 +570,51 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
         {/* Separated Tabs: Registrations List vs Event Day */}
         <div className="bg-[#1B1B1F] border-t border-white/10">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('list')}
-              className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
-                activeTab === 'list'
-                  ? 'bg-[#FACC15] text-[#111113] shadow-[0_3px_0_#CA8A04]'
-                  : 'bg-white/5 text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <Users className="w-4 h-4 shrink-0" />
-              <span className="truncate">{isAr ? 'قائمة المسجلين' : 'Registrations List'}</span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
-                  activeTab === 'list' ? 'bg-[#111113] text-[#FACC15]' : 'bg-white/15 text-white'
+            {adminCfg.showListTab && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('list')}
+                className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
+                  activeTab === 'list'
+                    ? 'bg-[#FACC15] text-[#111113] shadow-[0_3px_0_#CA8A04]'
+                    : 'bg-white/5 text-white/80 hover:bg-white/10'
                 }`}
               >
-                {stats.total}
-              </span>
-            </button>
+                <Users className="w-4 h-4 shrink-0" />
+                <span className="truncate">{isAr ? 'قائمة المسجلين' : 'Registrations List'}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+                    activeTab === 'list' ? 'bg-[#111113] text-[#FACC15]' : 'bg-white/15 text-white'
+                  }`}
+                >
+                  {stats.total}
+                </span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('event-day')}
-              className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
-                activeTab === 'event-day'
-                  ? 'bg-emerald-500 text-white shadow-[0_3px_0_#15803D]'
-                  : 'bg-white/5 text-white/80 hover:bg-white/10'
-              }`}
-            >
-              <QrCode className="w-4 h-4 shrink-0" />
-              <span className="truncate">{isAr ? 'يوم الحفلة' : 'Event Day'}</span>
-              <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+            {adminCfg.showEventDayTab && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('event-day')}
+                className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
                   activeTab === 'event-day'
-                    ? 'bg-white text-emerald-700'
-                    : 'bg-emerald-500/25 text-emerald-300'
+                    ? 'bg-emerald-500 text-white shadow-[0_3px_0_#15803D]'
+                    : 'bg-white/5 text-white/80 hover:bg-white/10'
                 }`}
               >
-                {stats.checkedInCount}
-              </span>
-            </button>
+                <QrCode className="w-4 h-4 shrink-0" />
+                <span className="truncate">{isAr ? 'يوم الحفلة' : 'Event Day'}</span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+                    activeTab === 'event-day'
+                      ? 'bg-white text-emerald-700'
+                      : 'bg-emerald-500/25 text-emerald-300'
+                  }`}
+                >
+                  {stats.checkedInCount}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -768,25 +813,33 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                               </td>
                               <td className="py-3 px-4 text-center">
                                 <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => handleOpenEdit(b)}
-                                    className="p-2 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-200 hover:border-blue-600 transition-colors cursor-pointer disabled:opacity-50"
-                                    title={isAr ? 'تعديل البيانات' : 'Edit'}
-                                  >
-                                    <Edit3 className="w-4 h-4" />
-                                  </button>
+                                  {adminCfg.allowEdit && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => handleOpenEdit(b)}
+                                      className="p-2 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-200 hover:border-blue-600 transition-colors cursor-pointer disabled:opacity-50"
+                                      title={isAr ? 'تعديل البيانات' : 'Edit'}
+                                    >
+                                      <Edit3 className="w-4 h-4" />
+                                    </button>
+                                  )}
 
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => setPendingDelete(b)}
-                                    className="p-2 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 transition-colors cursor-pointer disabled:opacity-50"
-                                    title={isAr ? 'حذف الحجز' : 'Delete'}
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
+                                  {adminCfg.allowDelete && (
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={() => setPendingDelete(b)}
+                                      className="p-2 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                                      title={isAr ? 'حذف الحجز' : 'Delete'}
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
+
+                                  {!adminCfg.allowEdit && !adminCfg.allowDelete && (
+                                    <span className="text-[11px] text-[#111113]/40 font-bold">—</span>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -848,22 +901,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                           </a>
 
                           <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleOpenEdit(b)}
-                              className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black cursor-pointer"
-                            >
-                              {isAr ? 'تعديل' : 'Edit'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => setPendingDelete(b)}
-                              className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs font-black cursor-pointer"
-                            >
-                              {isAr ? 'حذف' : 'Delete'}
-                            </button>
+                            {adminCfg.allowEdit && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleOpenEdit(b)}
+                                className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black cursor-pointer"
+                              >
+                                {isAr ? 'تعديل' : 'Edit'}
+                              </button>
+                            )}
+                            {adminCfg.allowDelete && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setPendingDelete(b)}
+                                className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs font-black cursor-pointer"
+                              >
+                                {isAr ? 'حذف' : 'Delete'}
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -895,17 +952,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   📅
                 </div>
                 <span className="inline-block font-mono text-[11px] font-black text-amber-900 uppercase tracking-widest bg-amber-300/60 px-3 py-1 rounded-full">
-                  {isAr ? 'يوم الحفلة والفعالية الكبرى' : 'Grand Event Day'}
+                  {isAr ? adminCfg.eventDayBadgeAr : adminCfg.eventDayBadgeEn}
                 </span>
                 <h2 className="text-xl sm:text-3xl font-black text-[#111113] leading-snug">
-                  {isAr
-                    ? 'هيبدأ تشغيله يوم 14 يوم الخميس في يوم الحفلة'
-                    : 'Will start on Thursday the 14th on event day'}
+                  {isAr ? adminCfg.eventDayHeadlineAr : adminCfg.eventDayHeadlineEn}
                 </h2>
                 <p className="text-xs sm:text-sm font-bold text-[#111113]/65">
-                  {isAr
-                    ? 'يمكنك فتح صفحة الماسح المستقلة من العلامة أعلى اليسار، أو البحث بالاسم أو الكود هنا لتسجيل الحضور مباشرة.'
-                    : 'Open the dedicated scanner page from the top-left link, or search by name or code below to check in.'}
+                  {isAr ? adminCfg.eventDaySubtextAr : adminCfg.eventDaySubtextEn}
                 </p>
               </div>
             </div>
@@ -1022,25 +1075,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                               </p>
                             </div>
 
-                            {!b.checkedIn ? (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleToggleCheckIn(b, true)}
-                                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
-                              >
-                                {isAr ? 'تسجيل حضور ✓' : 'Check In ✓'}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => void handleToggleCheckIn(b, false)}
-                                className="px-3.5 py-2 rounded-xl bg-white hover:bg-red-50 text-red-700 font-black text-xs border border-red-300 shrink-0 cursor-pointer disabled:opacity-50"
-                              >
-                                {isAr ? 'إلغاء الحضور' : 'Undo'}
-                              </button>
-                            )}
+                            {adminCfg.allowCheckIn &&
+                              (!b.checkedIn ? (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleToggleCheckIn(b, true)}
+                                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                  {isAr ? 'تسجيل حضور ✓' : 'Check In ✓'}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleToggleCheckIn(b, false)}
+                                  className="px-3.5 py-2 rounded-xl bg-white hover:bg-red-50 text-red-700 font-black text-xs border border-red-300 shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                  {isAr ? 'إلغاء الحضور' : 'Undo'}
+                                </button>
+                              ))}
                           </div>
                         );
                       })}
@@ -1201,14 +1255,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                             </p>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void handleToggleCheckIn(b, true)}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs border border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
-                          >
-                            {isAr ? 'تسجيل حضور ✝' : 'Check In'}
-                          </button>
+                          {adminCfg.allowCheckIn && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleCheckIn(b, true)}
+                              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs border border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
+                            >
+                              {isAr ? 'تسجيل حضور ✝' : 'Check In'}
+                            </button>
+                          )}
                         </div>
                       );
                     })}
@@ -1352,7 +1408,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   onChange={(e) => setEditForm({ ...editForm, area: e.target.value })}
                   className="w-full px-4 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm font-bold"
                 >
-                  {AREA_OPTIONS.map((a) => (
+                  {areaList.map((a) => (
                     <option key={a.value} value={a.value}>
                       {isAr ? a.labelAr : a.labelEn}
                     </option>
