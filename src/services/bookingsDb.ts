@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -294,6 +295,32 @@ export async function listAllBookingsForAdmin(
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, BOOKINGS_COLLECTION);
   }
+}
+
+export function subscribeToAllBookingsForAdmin(
+  fallbackEvent: EventItem,
+  onData: (bookings: Booking[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 1000
+): () => void {
+  const q = query(
+    collection(db, BOOKINGS_COLLECTION),
+    orderBy('createdAt', 'desc'),
+    limit(maxCount)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) =>
+        mapDocToBooking(d.data() as FirestoreBookingDoc, fallbackEvent)
+      );
+      onData(items);
+    },
+    (error) => {
+      console.error('Firestore onSnapshot error:', error);
+      if (onError) onError(error);
+    }
+  );
 }
 
 export async function deleteBookingInDb(bookingId: string): Promise<void> {

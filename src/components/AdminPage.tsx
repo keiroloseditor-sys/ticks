@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import jsQR from 'jsqr';
-import confetti from 'canvas-confetti';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Camera,
   Check,
   CheckCircle2,
   Edit3,
@@ -18,15 +15,17 @@ import {
   RefreshCw,
   Search,
   Trash2,
+  UserCheck,
   Users,
+  UserX,
   X,
 } from 'lucide-react';
 import { Booking, EventItem, Language } from '../types';
 import {
   deleteBookingInDb,
-  getBookingByCode,
   listAllBookingsForAdmin,
   setBookingCheckInInDb,
+  subscribeToAllBookingsForAdmin,
   updateBookingInDb,
 } from '../services/bookingsDb';
 import { AREA_OPTIONS } from '../data/areas';
@@ -37,15 +36,6 @@ function toEnglishDigits(input: string): string {
   return input
     .replace(/[\u0660-\u0669]/g, (c) => String(c.charCodeAt(0) - 0x0660))
     .replace(/[\u06F0-\u06F9]/g, (c) => String(c.charCodeAt(0) - 0x06f0));
-}
-
-function extractBookingCodeFromQR(raw: string): string | null {
-  const normalized = toEnglishDigits(raw).trim();
-  const taggedMatch = normalized.match(/CODE:\s*([0-9]{4})/i);
-  if (taggedMatch) return taggedMatch[1];
-  if (/^[0-9]{4}$/.test(normalized)) return normalized;
-  const fallbackMatch = normalized.match(/\b([0-9]{4})\b/);
-  return fallbackMatch ? fallbackMatch[1] : null;
 }
 
 function formatTime(iso?: string, isAr = true): string {
@@ -69,14 +59,16 @@ interface AdminPageProps {
 }
 
 type AdminTab = 'list' | 'event-day';
-type AttendanceFilter = 'all' | 'checked-in' | 'pending';
 
 export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) => {
   const isAr = lang === 'ar';
 
-  // Auth state with password 123456
+  // Auth state with password 123456 (persisted in localStorage & sessionStorage so /scanner new tab stays signed in)
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    return sessionStorage.getItem('tazkarti_admin_auth') === 'true';
+    return (
+      localStorage.getItem('tazkarti_admin_auth') === 'true' ||
+      sessionStorage.getItem('tazkarti_admin_auth') === 'true'
+    );
   });
   const [loginPassword, setLoginPassword] = useState('');
   const [authError, setAuthError] = useState('');
@@ -87,8 +79,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<AttendanceFilter>('all');
+
+  // Separate search queries for Registrations tab and Event Day tab
+  const [listSearchQuery, setListSearchQuery] = useState('');
+  const [eventDaySearchQuery, setEventDaySearchQuery] = useState('');
+
   const [copiedLink, setCopiedLink] = useState(false);
   const [busyCode, setBusyCode] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{
@@ -112,26 +107,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   });
   const [editBusy, setEditBusy] = useState(false);
 
-  // Event Day Scanner Modal state
-  const [isScannerModalOpen, setIsScannerModalOpen] = useState(false);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState('');
-  const [scannerPaused, setScannerPaused] = useState(false);
-  const [manualCode, setManualCode] = useState('');
-  const [lookupBusy, setLookupBusy] = useState(false);
-  const [scannedResult, setScannedResult] = useState<{
-    booking: Booking | null;
-    code: string;
-    notFound: boolean;
-    alreadyCheckedIn: boolean;
-    justCheckedIn: boolean;
-  } | null>(null);
-
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const lastScanRef = useRef<number>(0);
   const bannerTimerRef = useRef<number | null>(null);
 
   const showBanner = useCallback(
@@ -171,82 +146,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     }
   }, [event, isAr, isAdminAuthenticated]);
 
+  // Real-time listener so any scan on the dedicated /scanner page immediately appears here
   useEffect(() => {
-    if (isAdminAuthenticated) {
-      void fetchAllBookings();
-    }
-  }, [isAdminAuthenticated, fetchAllBookings]);
+    if (!isAdminAuthenticated) return;
+    setLoadingList(true);
+    setListError('');
 
-  const stopCamera = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
-    }
-    setCameraActive(false);
-  }, []);
-
-  const handleLookupScannedCode = useCallback(
-    async (rawCode: string) => {
-      const cleaned = toEnglishDigits(rawCode).trim();
-      if (!/^[0-9]{4}$/.test(cleaned)) {
-        showBanner('warning', isAr ? 'كود التعريف لازم يكون 4 أرقام إنجليزي.' : 'Code must be 4 English digits.');
-        return;
-      }
-
-      setScannerPaused(true);
-      setLookupBusy(true);
-      setScannedResult(null);
-
-      try {
-        let matched = bookings.find((b) => b.bookingId === cleaned) || null;
-        if (!matched) {
-          matched = await getBookingByCode(cleaned, event);
-          if (matched) {
-            setBookings((prev) => {
-              if (prev.some((b) => b.bookingId === matched!.bookingId)) return prev;
-              return [matched!, ...prev];
-            });
-          }
-        }
-
-        if (!matched) {
-          setScannedResult({
-            booking: null,
-            code: cleaned,
-            notFound: true,
-            alreadyCheckedIn: false,
-            justCheckedIn: false,
-          });
-          return;
-        }
-
-        setScannedResult({
-          booking: matched,
-          code: matched.bookingId,
-          notFound: false,
-          alreadyCheckedIn: Boolean(matched.checkedIn),
-          justCheckedIn: false,
-        });
-      } catch (err) {
+    const unsubscribe = subscribeToAllBookingsForAdmin(
+      event,
+      (items) => {
+        setBookings(items);
+        setLoadingList(false);
+        setListError('');
+      },
+      (err) => {
         console.error(err);
-        showBanner('error', isAr ? 'حصل خطأ أثناء البحث عن الكود.' : 'Error looking up this code.');
-        setScannerPaused(false);
-      } finally {
-        setLookupBusy(false);
-      }
-    },
-    [bookings, event, isAr, showBanner]
-  );
+        setListError(
+          isAr
+            ? 'تعذر تحميل قائمة المسجلين من قاعدة البيانات. تأكد من الاتصال وحاول تاني.'
+            : 'Could not load registrations from database. Check connection and retry.'
+        );
+        setLoadingList(false);
+      },
+      1000
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, [isAdminAuthenticated, event, isAr]);
 
   const handleToggleCheckIn = useCallback(
-    async (booking: Booking, nextCheckedIn: boolean, fromScanner = false) => {
+    async (booking: Booking, nextCheckedIn: boolean) => {
       setBusyCode(booking.bookingId);
       try {
         await setBookingCheckInInDb(booking.bookingId, nextCheckedIn);
@@ -259,35 +190,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               : item
           )
         );
-
-        if (fromScanner) {
-          setScannedResult((prev) =>
-            prev && prev.booking?.bookingId === booking.bookingId
-              ? {
-                  ...prev,
-                  booking: {
-                    ...prev.booking,
-                    checkedIn: nextCheckedIn,
-                    checkedInAt: nowIso,
-                  },
-                  alreadyCheckedIn: nextCheckedIn,
-                  justCheckedIn: nextCheckedIn,
-                }
-              : prev
-          );
-          if (nextCheckedIn) {
-            try {
-              confetti({
-                particleCount: 55,
-                spread: 60,
-                origin: { y: 0.6 },
-                colors: ['#FACC15', '#16A34A', '#111113'],
-              });
-            } catch {
-              // ignore
-            }
-          }
-        }
 
         showBanner(
           'success',
@@ -345,7 +247,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       area: booking.attendee.area || AREA_OPTIONS[0].value,
       address: booking.attendee.address || '',
       age: booking.attendee.age || '20',
-      statusType: (booking.attendee.statusType === 'graduate' ? 'graduate' : 'student') as 'student' | 'graduate',
+      statusType: (booking.attendee.statusType === 'graduate' ? 'graduate' : 'student') as
+        | 'student'
+        | 'graduate',
     });
   };
 
@@ -385,144 +289,38 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     }
   };
 
-  const scanFrame = useCallback(() => {
-    if (!streamRef.current) return;
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const now = performance.now();
-
-    if (
-      video &&
-      canvas &&
-      !scannerPaused &&
-      video.readyState === video.HAVE_ENOUGH_DATA &&
-      now - lastScanRef.current > 140
-    ) {
-      lastScanRef.current = now;
-      const w = video.videoWidth;
-      const h = video.videoHeight;
-      if (w > 0 && h > 0) {
-        const scale = Math.min(1, 640 / Math.max(w, h));
-        const cw = Math.floor(w * scale);
-        const ch = Math.floor(h * scale);
-        canvas.width = cw;
-        canvas.height = ch;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, cw, ch);
-          const imageData = ctx.getImageData(0, 0, cw, ch);
-          const codeResult = jsQR(imageData.data, cw, ch, {
-            inversionAttempts: 'attemptBoth',
-          });
-          if (codeResult?.data) {
-            const extracted = extractBookingCodeFromQR(codeResult.data);
-            if (extracted) {
-              if (navigator.vibrate) {
-                try {
-                  navigator.vibrate(70);
-                } catch {
-                  // ignore
-                }
-              }
-              void handleLookupScannedCode(extracted);
-            }
-          }
-        }
-      }
-    }
-
-    rafRef.current = requestAnimationFrame(scanFrame);
-  }, [handleLookupScannedCode, scannerPaused]);
-
-  const startCamera = useCallback(async () => {
-    setCameraError('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        isAr
-          ? 'المتصفح ده مش بيدعم فتح الكاميرا مباشرة. استخدم خانة كتابة الكود تحت.'
-          : 'This browser does not support camera access. Use the code box below.'
-      );
-      return;
-    }
-
-    stopCamera();
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraActive(true);
-      setScannerPaused(false);
-    } catch (err) {
-      console.error('Camera access error:', err);
-      setCameraError(
-        isAr
-          ? 'تعذر فتح الكاميرا. اسمح للموقع باستخدام الكاميرا أو استخدم البحث بالكود تحت.'
-          : 'Could not open camera. Please allow camera permission or enter code below.'
-      );
-      setCameraActive(false);
-    }
-  }, [isAr, stopCamera]);
-
-  useEffect(() => {
-    if (cameraActive && videoRef.current && streamRef.current) {
-      const video = videoRef.current;
-      video.srcObject = streamRef.current;
-      void video.play().catch(() => {});
-      rafRef.current = requestAnimationFrame(scanFrame);
-    }
-    return () => {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = null;
-      }
-    };
-  }, [cameraActive, scanFrame]);
-
-  useEffect(() => {
-    if (isScannerModalOpen && isAdminAuthenticated) {
-      void startCamera();
-    } else {
-      stopCamera();
-    }
-    return () => {
-      stopCamera();
-    };
-  }, [isScannerModalOpen, isAdminAuthenticated, startCamera, stopCamera]);
-
   const handlePasswordSignIn = (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError('');
     const cleaned = loginPassword.trim();
     if (!cleaned) {
-      setAuthError(isAr ? 'اكتب كلمة المرور أولاً (123456).' : 'Please enter the password (123456).');
+      setAuthError(
+        isAr ? 'اكتب كلمة المرور أولاً (123456).' : 'Please enter the password (123456).'
+      );
       return;
     }
 
     setAuthLoading(true);
     setTimeout(() => {
       if (cleaned === ADMIN_PASSWORD) {
+        localStorage.setItem('tazkarti_admin_auth', 'true');
         sessionStorage.setItem('tazkarti_admin_auth', 'true');
         setIsAdminAuthenticated(true);
         setLoginPassword('');
       } else {
-        setAuthError(isAr ? 'كلمة المرور غير صحيحة. الباسورد هو 123456' : 'Incorrect password. Password is 123456');
+        setAuthError(
+          isAr ? 'كلمة المرور غير صحيحة. الباسورد هو 123456' : 'Incorrect password. Password is 123456'
+        );
       }
       setAuthLoading(false);
     }, 300);
   };
 
   const handleSignOut = () => {
-    stopCamera();
+    localStorage.removeItem('tazkarti_admin_auth');
     sessionStorage.removeItem('tazkarti_admin_auth');
     setIsAdminAuthenticated(false);
     setBookings([]);
-    setScannedResult(null);
   };
 
   const handleCopyAdminLink = async () => {
@@ -538,45 +336,71 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     }
   };
 
+  const scannerUrl = useMemo(() => {
+    const basePath = window.location.pathname.replace(/\/admin\/?$/i, '').replace(/\/+$/, '');
+    return `${basePath}/scanner`;
+  }, []);
+
   const stats = useMemo(() => {
     const total = bookings.length;
     const confirmed = bookings.filter((b) => b.status === 'confirmed');
     const checkedIn = bookings.filter((b) => b.checkedIn);
     const pending = confirmed.filter((b) => !b.checkedIn);
-    const boys = bookings.filter((b) => b.attendee.gender === 'male').length;
-    const girls = bookings.filter((b) => b.attendee.gender === 'female').length;
-    const deacons = bookings.filter((b) => b.attendee.isDeacon).length;
-    const students = bookings.filter((b) => b.attendee.statusType === 'student').length;
-    const graduates = bookings.filter((b) => b.attendee.statusType === 'graduate').length;
+    const percent = confirmed.length > 0 ? Math.round((checkedIn.length / confirmed.length) * 100) : 0;
 
     return {
       total,
       confirmedCount: confirmed.length,
       checkedInCount: checkedIn.length,
       pendingCount: pending.length,
-      boys,
-      girls,
-      deacons,
-      students,
-      graduates,
+      percent,
     };
   }, [bookings]);
 
-  const filteredBookings = useMemo(() => {
-    const raw = toEnglishDigits(searchQuery).trim().toLowerCase();
-    return bookings.filter((b) => {
-      if (filterMode === 'checked-in' && !b.checkedIn) return false;
-      if (filterMode === 'pending' && b.checkedIn) return false;
-      if (!raw) return true;
-      return (
+  const filteredRegistrations = useMemo(() => {
+    const raw = toEnglishDigits(listSearchQuery).trim().toLowerCase();
+    if (!raw) return bookings;
+    return bookings.filter(
+      (b) =>
         b.bookingId.includes(raw) ||
         b.attendee.fullName.toLowerCase().includes(raw) ||
         b.attendee.phone.toLowerCase().includes(raw) ||
         (b.attendee.secondaryPhone || '').toLowerCase().includes(raw) ||
         (b.attendee.area || '').toLowerCase().includes(raw)
+    );
+  }, [bookings, listSearchQuery]);
+
+  const checkedInList = useMemo(() => {
+    const raw = toEnglishDigits(eventDaySearchQuery).trim().toLowerCase();
+    return bookings
+      .filter((b) => {
+        if (!b.checkedIn) return false;
+        if (!raw) return true;
+        return (
+          b.bookingId.includes(raw) ||
+          b.attendee.fullName.toLowerCase().includes(raw) ||
+          b.attendee.phone.toLowerCase().includes(raw)
+        );
+      })
+      .sort((a, b) => {
+        const ta = a.checkedInAt ? new Date(a.checkedInAt).getTime() : 0;
+        const tb = b.checkedInAt ? new Date(b.checkedInAt).getTime() : 0;
+        return tb - ta;
+      });
+  }, [bookings, eventDaySearchQuery]);
+
+  const notCheckedInList = useMemo(() => {
+    const raw = toEnglishDigits(eventDaySearchQuery).trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (b.checkedIn || b.status === 'cancelled') return false;
+      if (!raw) return true;
+      return (
+        b.bookingId.includes(raw) ||
+        b.attendee.fullName.toLowerCase().includes(raw) ||
+        b.attendee.phone.toLowerCase().includes(raw)
       );
     });
-  }, [bookings, filterMode, searchQuery]);
+  }, [bookings, eventDaySearchQuery]);
 
   // Auth Gate Screen
   if (!isAdminAuthenticated) {
@@ -594,7 +418,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             <p className="text-sm font-semibold text-[#111113]/70 leading-relaxed">
               {isAr
                 ? 'اكتب كلمة المرور (123456) للدخول إلى لوحة التحكم وإدارة الحجوزات.'
-                : 'Enter password (123456) to access the control panel and manage bookings.'}
+                : 'Enter password (123456) to access the control panel.'}
             </p>
           </div>
 
@@ -683,7 +507,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                 <Link2 className="w-3.5 h-3.5" />
               )}
               <span className="hidden sm:inline">
-                {copiedLink ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ اللينك' : 'Copy Link')}
+                {copiedLink ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ اللينك' : 'Copy Link'}
               </span>
             </button>
 
@@ -721,7 +545,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               }`}
             >
               <Users className="w-4 h-4 shrink-0" />
-              <span className="truncate">{isAr ? 'قائمة المسجلين (حذف وتعديل)' : 'Registrations List'}</span>
+              <span className="truncate">{isAr ? 'قائمة المسجلين' : 'Registrations List'}</span>
               <span
                 className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
                   activeTab === 'list' ? 'bg-[#111113] text-[#FACC15]' : 'bg-white/15 text-white'
@@ -741,10 +565,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               }`}
             >
               <QrCode className="w-4 h-4 shrink-0" />
-              <span className="truncate">{isAr ? 'يوم الحفلة والفحص' : 'Event Day'}</span>
+              <span className="truncate">{isAr ? 'يوم الحفلة' : 'Event Day'}</span>
               <span
                 className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
-                  activeTab === 'event-day' ? 'bg-white text-emerald-700' : 'bg-emerald-500/25 text-emerald-300'
+                  activeTab === 'event-day'
+                    ? 'bg-white text-emerald-700'
+                    : 'bg-emerald-500/25 text-emerald-300'
                 }`}
               >
                 {stats.checkedInCount}
@@ -788,109 +614,52 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
         {activeTab === 'list' ? (
-          /* ================= PAGE 1: REGISTRATIONS LIST (EDIT & DELETE) ================= */
+          /* ================= PAGE 1: REGISTRATIONS LIST ONLY (TOTAL COUNT + EDIT & DELETE ONLY, NO CHECK-IN) ================= */
           <>
-            {/* KPI Count Cards */}
-            <section className="grid grid-cols-3 gap-3 sm:gap-4">
-              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] p-4">
-                <p className="text-[11px] sm:text-xs font-extrabold text-[#111113]/60">
-                  {isAr ? 'إجمالي المسجلين' : 'Total Registered'}
-                </p>
-                <p className="text-2xl sm:text-4xl font-black tabular-nums mt-1 text-[#111113]">
-                  {stats.total}
-                </p>
-              </div>
-
-              <div className="bg-emerald-50 border-2 border-emerald-700 rounded-2xl shadow-[4px_4px_0px_#047857] p-4">
-                <p className="text-[11px] sm:text-xs font-extrabold text-emerald-900/75">
-                  {isAr ? 'حضروا الحفلة' : 'Checked In'}
-                </p>
-                <p className="text-2xl sm:text-4xl font-black tabular-nums mt-1 text-emerald-800">
-                  {stats.checkedInCount}
-                </p>
-              </div>
-
-              <div className="bg-[#FFFBEB] border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] p-4">
-                <p className="text-[11px] sm:text-xs font-extrabold text-[#111113]/60">
-                  {isAr ? 'لسه ما حضروش' : 'Not Yet Arrived'}
-                </p>
-                <p className="text-2xl sm:text-4xl font-black tabular-nums mt-1 text-[#111113]">
-                  {stats.pendingCount}
-                </p>
+            {/* Single KPI Card: Total Registered ONLY */}
+            <section className="max-w-sm">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] p-5 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-extrabold text-[#111113]/60">
+                    {isAr ? 'إجمالي المسجلين' : 'Total Registered'}
+                  </p>
+                  <p className="text-3xl sm:text-4xl font-black tabular-nums mt-1 text-[#111113]">
+                    {stats.total}
+                  </p>
+                </div>
+                <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center">
+                  <Users className="w-6 h-6 text-[#111113]" />
+                </div>
               </div>
             </section>
 
-            {/* Quick Breakdown Line */}
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#111113]/80">
-              <span className="px-3 py-1.5 rounded-lg bg-white border border-[#111113]/20">
-                {isAr ? `أولاد: ${stats.boys}` : `Boys: ${stats.boys}`}
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-white border border-[#111113]/20">
-                {isAr ? `بنات: ${stats.girls}` : `Girls: ${stats.girls}`}
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-white border border-[#111113]/20">
-                {isAr ? `شمامسة: ${stats.deacons}` : `Deacons: ${stats.deacons}`}
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-white border border-[#111113]/20">
-                {isAr ? `طلبة: ${stats.students}` : `Students: ${stats.students}`}
-              </span>
-              <span className="px-3 py-1.5 rounded-lg bg-white border border-[#111113]/20">
-                {isAr ? `خريجين: ${stats.graduates}` : `Graduates: ${stats.graduates}`}
-              </span>
-            </div>
-
-            {/* Search & Filter Toolbar */}
-            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Search & Refresh Toolbar (No attendance filter) */}
+            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex items-center gap-3">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-[#111113]/45 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={listSearchQuery}
+                  onChange={(e) => setListSearchQuery(e.target.value)}
                   placeholder={
                     isAr
-                      ? 'ابحث بالاسم، الموبايل، المنطقة، أو الكود (4 أرقام)...'
+                      ? 'ابحث بالاسم، رقم الموبايل، المنطقة، أو الكود (4 أرقام)...'
                       : 'Search by name, phone, area, or 4-digit code...'
                   }
-                  className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm font-semibold"
+                  className="w-full ps-10 pe-4 py-3 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm font-black text-[#111113]"
                 />
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="flex rounded-xl bg-[#F8F7F4] p-1 border border-[#111113]/15">
-                  {(
-                    [
-                      { id: 'all', labelAr: 'الكل', labelEn: 'All' },
-                      { id: 'checked-in', labelAr: 'حضروا', labelEn: 'Arrived' },
-                      { id: 'pending', labelAr: 'لسه', labelEn: 'Pending' },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setFilterMode(f.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors cursor-pointer ${
-                        filterMode === f.id
-                          ? 'bg-[#111113] text-[#FACC15]'
-                          : 'text-[#111113]/70 hover:text-[#111113]'
-                      }`}
-                    >
-                      {isAr ? f.labelAr : f.labelEn}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void fetchAllBookings()}
-                  disabled={loadingList}
-                  className="p-2.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50"
-                  title={isAr ? 'تحديث القائمة' : 'Refresh'}
-                  aria-label={isAr ? 'تحديث القائمة' : 'Refresh'}
-                >
-                  <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => void fetchAllBookings()}
+                disabled={loadingList}
+                className="p-3 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                title={isAr ? 'تحديث القائمة' : 'Refresh'}
+                aria-label={isAr ? 'تحديث القائمة' : 'Refresh'}
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
+              </button>
             </section>
 
             {/* List Error */}
@@ -909,7 +678,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   {isAr ? 'جاري تحميل قائمة المسجلين...' : 'Loading registrations...'}
                 </p>
               </div>
-            ) : filteredBookings.length === 0 ? (
+            ) : filteredRegistrations.length === 0 ? (
               <div className="bg-white border-2 border-[#111113] rounded-2xl p-12 text-center space-y-2">
                 <Users className="w-10 h-10 mx-auto text-[#111113]/30" />
                 <p className="text-base font-black text-[#111113]">
@@ -924,7 +693,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               </div>
             ) : (
               <>
-                {/* Desktop Table */}
+                {/* Desktop Table (No check-in column or check-in buttons) */}
                 <div className="hidden lg:block bg-white border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-start border-collapse">
@@ -938,20 +707,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                           <th className="py-3 px-4 text-start">{isAr ? 'السن' : 'Age'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'المنطقة والعنوان' : 'Area & Address'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'الحالة' : 'Type'}</th>
-                          <th className="py-3 px-4 text-start">{isAr ? 'الحضور' : 'Check-in'}</th>
-                          <th className="py-3 px-4 text-center">{isAr ? 'تعديل أو حذف' : 'Actions'}</th>
+                          <th className="py-3 px-4 text-center">{isAr ? 'تعديل أو حذف' : 'Edit / Delete'}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#111113]/10 text-sm">
-                        {filteredBookings.map((b, idx) => {
+                        {filteredRegistrations.map((b, idx) => {
                           const isBusy = busyCode === b.bookingId;
                           return (
-                            <tr
-                              key={b.bookingId}
-                              className={`${
-                                b.checkedIn ? 'bg-emerald-50/50' : 'hover:bg-[#F8F7F4]'
-                              } transition-colors`}
-                            >
+                            <tr key={b.bookingId} className="hover:bg-[#F8F7F4] transition-colors">
                               <td className="py-3 px-4 text-xs font-bold text-[#111113]/45 tabular-nums">
                                 {idx + 1}
                               </td>
@@ -1009,45 +772,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                                   ? 'طالب جامعي'
                                   : 'Student'}
                               </td>
-                              <td className="py-3 px-4">
-                                {b.checkedIn ? (
-                                  <div className="space-y-0.5">
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-black">
-                                      <Check className="w-3 h-3" />
-                                      {isAr ? 'حضر' : 'Checked In'}
-                                    </span>
-                                    <p className="text-[10px] font-bold text-emerald-800/75">
-                                      {formatTime(b.checkedInAt, isAr)}
-                                    </p>
-                                  </div>
-                                ) : (
-                                  <span className="inline-block px-2 py-0.5 rounded-md bg-[#EFECE6] text-[#111113]/65 text-[11px] font-bold">
-                                    {isAr ? 'لسه' : 'Pending'}
-                                  </span>
-                                )}
-                              </td>
                               <td className="py-3 px-4 text-center">
                                 <div className="flex items-center justify-center gap-1.5">
-                                  {/* Edit Button */}
                                   <button
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleOpenEdit(b)}
-                                    className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-200 hover:border-blue-600 transition-colors cursor-pointer disabled:opacity-50"
+                                    className="p-2 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-200 hover:border-blue-600 transition-colors cursor-pointer disabled:opacity-50"
                                     title={isAr ? 'تعديل البيانات' : 'Edit'}
                                   >
-                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <Edit3 className="w-4 h-4" />
                                   </button>
 
-                                  {/* Delete Button */}
                                   <button
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => setPendingDelete(b)}
-                                    className="p-1.5 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                                    className="p-2 rounded-lg bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 transition-colors cursor-pointer disabled:opacity-50"
                                     title={isAr ? 'حذف الحجز' : 'Delete'}
                                   >
-                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <Trash2 className="w-4 h-4" />
                                   </button>
                                 </div>
                               </td>
@@ -1059,16 +803,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   </div>
                 </div>
 
-                {/* Mobile Card List */}
+                {/* Mobile Card List (Edit & Delete only, no check-in) */}
                 <div className="lg:hidden space-y-3">
-                  {filteredBookings.map((b) => {
+                  {filteredRegistrations.map((b) => {
                     const isBusy = busyCode === b.bookingId;
                     return (
                       <div
                         key={b.bookingId}
-                        className={`bg-white border-2 border-[#111113] rounded-2xl p-4 shadow-[3px_3px_0px_#111113] space-y-3 ${
-                          b.checkedIn ? 'border-emerald-600 bg-emerald-50/30' : ''
-                        }`}
+                        className="bg-white border-2 border-[#111113] rounded-2xl p-4 shadow-[3px_3px_0px_#111113] space-y-3"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
@@ -1077,14 +819,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                           >
                             {b.bookingId}
                           </span>
-                          {b.checkedIn ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[11px] font-black">
-                              <Check className="w-3 h-3" />
-                              {isAr ? 'حضر' : 'Checked In'}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md bg-[#EFECE6] text-[#111113]/65 text-[11px] font-bold">
-                              {isAr ? 'لسه' : 'Pending'}
+                          {b.status === 'cancelled' && (
+                            <span className="px-2 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-black">
+                              {isAr ? 'ملغي' : 'Cancelled'}
                             </span>
                           )}
                         </div>
@@ -1092,7 +829,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                         <div>
                           <h3 className="font-black text-base text-[#111113]">{b.attendee.fullName}</h3>
                           <p className="text-xs font-bold text-[#111113]/70">
-                            {b.attendee.gender === 'male' ? (b.attendee.isDeacon ? (isAr ? 'ولد · شماس' : 'Male · Deacon') : (isAr ? 'ولد' : 'Male')) : (isAr ? 'بنت' : 'Female')} · {b.attendee.age} {isAr ? 'سنة' : 'yrs'} · {b.attendee.area}
+                            {b.attendee.gender === 'male'
+                              ? b.attendee.isDeacon
+                                ? isAr
+                                  ? 'ولد · شماس'
+                                  : 'Male · Deacon'
+                                : isAr
+                                ? 'ولد'
+                                : 'Male'
+                              : isAr
+                              ? 'بنت'
+                              : 'Female'}{' '}
+                            · {b.attendee.age} {isAr ? 'سنة' : 'yrs'} · {b.attendee.area}
                           </p>
                         </div>
 
@@ -1110,7 +858,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                               type="button"
                               disabled={isBusy}
                               onClick={() => handleOpenEdit(b)}
-                              className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black"
+                              className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black cursor-pointer"
                             >
                               {isAr ? 'تعديل' : 'Edit'}
                             </button>
@@ -1118,7 +866,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                               type="button"
                               disabled={isBusy}
                               onClick={() => setPendingDelete(b)}
-                              className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs font-black"
+                              className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs font-black cursor-pointer"
                             >
                               {isAr ? 'حذف' : 'Delete'}
                             </button>
@@ -1132,51 +880,256 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             )}
           </>
         ) : (
-          /* ================= PAGE 2: EVENT DAY & QR SCANNER ================= */
-          <div className="max-w-4xl mx-auto space-y-6">
-            {/* Notice Banner requested by user */}
-            <div className="bg-amber-100 border-2 border-amber-500 rounded-3xl p-6 text-center space-y-3 shadow-[4px_4px_0px_#D97706]">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center mx-auto font-black text-xl">
-                🗓️
+          /* ================= PAGE 2: EVENT DAY, STANDALONE SCANNER LINK, IN-PAGE SEARCH & ATTENDANCE STATS ================= */
+          <div className="space-y-6">
+            {/* Professional Event Day Hero Banner with Top-Left Standalone Scanner Exit Link */}
+            <div className="relative bg-gradient-to-br from-amber-50 via-[#FFFBEB] to-amber-100 border-2 border-[#111113] rounded-3xl p-6 sm:p-8 shadow-[6px_6px_0px_#111113]">
+              {/* Top-left External Exit/Launch Icon Button to Standalone Scanner Page */}
+              <a
+                href={scannerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={isAr ? 'فتح صفحة ماسح الـ QR المستقلة في نافذة خاصة' : 'Open Standalone QR Scanner Page'}
+                className="absolute top-4 left-4 sm:top-5 sm:left-5 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-[#111113] hover:bg-black text-[#FACC15] font-black text-xs border-2 border-[#111113] shadow-[3px_3px_0px_#CA8A04] active:translate-x-[1px] active:translate-y-[1px] transition-all"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>{isAr ? 'صفحة الماسح' : 'Scanner Page'}</span>
+              </a>
+
+              <div className="max-w-2xl mx-auto text-center space-y-3 pt-8 sm:pt-2">
+                <div className="w-14 h-14 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center mx-auto text-2xl">
+                  📅
+                </div>
+                <span className="inline-block font-mono text-[11px] font-black text-amber-900 uppercase tracking-widest bg-amber-300/60 px-3 py-1 rounded-full">
+                  {isAr ? 'يوم الحفلة والفعالية الكبرى' : 'Grand Event Day'}
+                </span>
+                <h2 className="text-xl sm:text-3xl font-black text-[#111113] leading-snug">
+                  {isAr
+                    ? 'هيبدأ تشغيله يوم 14 يوم الخميس في يوم الحفلة'
+                    : 'Will start on Thursday the 14th on event day'}
+                </h2>
+                <p className="text-xs sm:text-sm font-bold text-[#111113]/65">
+                  {isAr
+                    ? 'يمكنك فتح صفحة الماسح المستقلة من العلامة أعلى اليسار، أو البحث بالاسم أو الكود هنا لتسجيل الحضور مباشرة.'
+                    : 'Open the dedicated scanner page from the top-left link, or search by name or code below to check in.'}
+                </p>
               </div>
-              <h2 className="text-xl sm:text-2xl font-black text-amber-950">
-                {isAr ? 'صفحة يوم الحفلة' : 'Event Day Management'}
-              </h2>
-              <p className="text-sm sm:text-base font-extrabold text-amber-900 leading-relaxed">
-                {isAr
-                  ? 'هيبدأ تشغيله يوم 14 يوم الخميس في يوم الحفلة'
-                  : 'Will start on Thursday the 14th on event day'}
-              </p>
-              <p className="text-xs font-bold text-amber-800/80">
-                {isAr ? 'هذه الصفحة مخصصة لفحص التذاكر بالكاميرا وتسجيل حضور الحاضرين يوم الحفلة.' : 'Dedicated for event-day QR scanning and attendance.'}
-              </p>
             </div>
 
-            {/* External Quick Link Button to Open Camera Scanner */}
-            <div className="bg-white border-2 border-[#111113] rounded-3xl p-8 shadow-[6px_6px_0px_#111113] text-center space-y-6">
-              <div className="w-16 h-16 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center mx-auto">
-                <Camera className="w-8 h-8 text-[#111113]" />
-              </div>
-
-              <div className="space-y-2">
-                <h3 className="text-xl font-black text-[#111113]">
-                  {isAr ? 'ماسح الـ QR السريع (كاميرا الفحص)' : 'Fast QR Camera Scanner'}
-                </h3>
-                <p className="text-xs sm:text-sm font-semibold text-[#111113]/75 max-w-md mx-auto">
-                  {isAr
-                    ? 'اضغط على الرابط أدناه لفتح الكاميرا فوراً، وبمجرد مسح QR التذكرة سيظهر اسم الحاضر وبياناته مع تسجيل حضوره تلقائياً.'
-                    : 'Click below to instantly open camera scanner. Scanning a ticket QR code will display attendee details and log check-in.'}
-                </p>
+            {/* In-Page Search Bar by Name or Code for Direct Check-In */}
+            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex items-center gap-3 shadow-[4px_4px_0px_#111113]">
+              <div className="relative flex-1">
+                <Search className="w-5 h-5 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={eventDaySearchQuery}
+                  onChange={(e) => setEventDaySearchQuery(e.target.value)}
+                  placeholder={
+                    isAr
+                      ? 'ابحث هنا بالاسم أو الكود (4 أرقام) لتسجيل الحضور مباشرة...'
+                      : 'Search by name or 4-digit code to check in...'
+                  }
+                  className="w-full ps-11 pe-10 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm sm:text-base font-black text-[#111113]"
+                />
+                {eventDaySearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setEventDaySearchQuery('')}
+                    className="absolute top-1/2 -translate-y-1/2 end-3 p-1 rounded-lg hover:bg-black/10 text-[#111113]/60 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               <button
                 type="button"
-                onClick={() => setIsScannerModalOpen(true)}
-                className="inline-flex items-center justify-center gap-3 px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-base sm:text-lg border-2 border-emerald-800 shadow-[4px_4px_0px_#064E3B] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[2px_2px_0px_#064E3B] transition-all cursor-pointer"
+                onClick={() => void fetchAllBookings()}
+                disabled={loadingList}
+                className="p-3.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                title={isAr ? 'تحديث البيانات' : 'Refresh'}
               >
-                <QrCode className="w-6 h-6" />
-                <span>{isAr ? '🔗 فتح كاميرا مسح الـ QR للفحص الفوري' : 'Open QR Scanner Camera Link'}</span>
+                <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
               </button>
+            </section>
+
+            {/* Attendance Statistics Cards */}
+            <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="bg-white border-2 border-[#111113] rounded-3xl p-5 shadow-[4px_4px_0px_#111113] space-y-1.5">
+                <div className="flex items-center justify-between text-[#111113]/60 text-xs font-black">
+                  <span>{isAr ? 'إجمالي الحجوزات' : 'Total Confirmed'}</span>
+                  <Users className="w-4 h-4 text-[#CA8A04]" />
+                </div>
+                <p className="text-3xl sm:text-4xl font-black text-[#111113] tabular-nums">
+                  {stats.confirmedCount}
+                </p>
+              </div>
+
+              <div className="bg-emerald-50 border-2 border-emerald-700 rounded-3xl p-5 shadow-[4px_4px_0px_#047857] space-y-1.5">
+                <div className="flex items-center justify-between text-emerald-900 text-xs font-black">
+                  <span>{isAr ? 'الناس اللي حضروا' : 'Arrived (Checked In)'}</span>
+                  <UserCheck className="w-4 h-4 text-emerald-700" />
+                </div>
+                <div className="flex items-baseline gap-2">
+                  <p className="text-3xl sm:text-4xl font-black text-emerald-900 tabular-nums">
+                    {stats.checkedInCount}
+                  </p>
+                  <span className="text-sm font-extrabold text-emerald-700">({stats.percent}%)</span>
+                </div>
+              </div>
+
+              <div className="bg-amber-50 border-2 border-amber-600 rounded-3xl p-5 shadow-[4px_4px_0px_#D97706] space-y-1.5">
+                <div className="flex items-center justify-between text-amber-900 text-xs font-black">
+                  <span>{isAr ? 'الناس اللي محضروش' : 'Not Yet Arrived'}</span>
+                  <UserX className="w-4 h-4 text-amber-600" />
+                </div>
+                <p className="text-3xl sm:text-4xl font-black text-amber-950 tabular-nums">
+                  {stats.pendingCount}
+                </p>
+              </div>
+            </section>
+
+            {/* Two Lists: Arrived Attendees vs Not Yet Arrived Attendees */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* List 1: Arrived People (الناس اللي جوم) */}
+              <div className="bg-white border-2 border-[#111113] rounded-3xl p-5 sm:p-6 shadow-[6px_6px_0px_#111113] space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b-2 border-emerald-600">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-emerald-600 animate-pulse" />
+                    <h3 className="font-black text-base sm:text-lg text-[#111113]">
+                      {isAr
+                        ? `قائمة الحاضرين (${checkedInList.length})`
+                        : `Arrived List (${checkedInList.length})`}
+                    </h3>
+                  </div>
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
+                    {isAr ? 'الناس اللي جوم' : 'Checked In'}
+                  </span>
+                </div>
+
+                {checkedInList.length === 0 ? (
+                  <div className="py-12 text-center text-[#111113]/45 text-xs font-bold">
+                    {eventDaySearchQuery
+                      ? isAr
+                        ? 'مفيش حد في قائمة الحاضرين مطابق للبحث'
+                        : 'No arrived attendees match search'
+                      : isAr
+                      ? 'لسه مفيش حد حضر لحد دلوقتي'
+                      : 'No attendees checked in yet'}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
+                    {checkedInList.map((b) => {
+                      const isBusy = busyCode === b.bookingId;
+                      return (
+                        <div
+                          key={b.bookingId}
+                          className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-300 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                dir="ltr"
+                                className="px-2 py-0.5 rounded bg-emerald-600 text-white font-mono font-bold text-[11px]"
+                              >
+                                {b.bookingId}
+                              </span>
+                              <h4 className="font-black text-sm text-[#111113] truncate">
+                                {b.attendee.fullName}
+                              </h4>
+                            </div>
+                            <p className="text-[11px] font-semibold text-[#111113]/60 mt-0.5">
+                              {b.attendee.area} · <span dir="ltr">{b.attendee.phone}</span>
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="text-[10px] font-extrabold text-emerald-800 bg-white px-2 py-1 rounded border border-emerald-200">
+                              {formatTime(b.checkedInAt, isAr)}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleToggleCheckIn(b, false)}
+                              className="p-1.5 rounded-lg bg-white hover:bg-red-50 text-red-600 border border-red-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+                              title={isAr ? 'إلغاء الحضور' : 'Undo check-in'}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* List 2: Not Yet Arrived People (الناس اللي محضرتش بأسمائهم تحت الإحصائية) */}
+              <div className="bg-white border-2 border-[#111113] rounded-3xl p-5 sm:p-6 shadow-[6px_6px_0px_#111113] space-y-4">
+                <div className="flex items-center justify-between pb-3 border-b-2 border-amber-500">
+                  <div className="flex items-center gap-2">
+                    <div className="w-3 h-3 rounded-full bg-amber-500" />
+                    <h3 className="font-black text-base sm:text-lg text-[#111113]">
+                      {isAr
+                        ? `الناس اللي محضرتش (${notCheckedInList.length})`
+                        : `Not Yet Arrived (${notCheckedInList.length})`}
+                    </h3>
+                  </div>
+                  <span className="text-xs font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-lg">
+                    {isAr ? 'في الانتظار' : 'Pending'}
+                  </span>
+                </div>
+
+                {notCheckedInList.length === 0 ? (
+                  <div className="py-12 text-center text-[#111113]/45 text-xs font-bold">
+                    {eventDaySearchQuery
+                      ? isAr
+                        ? 'مفيش أسماء مطابقة في قائمة المنتظرين'
+                        : 'No pending attendees match search'
+                      : isAr
+                      ? 'كل المسجلين حضروا الحفلة!'
+                      : 'All registered attendees have arrived!'}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 max-h-[460px] overflow-y-auto pe-1">
+                    {notCheckedInList.map((b) => {
+                      const isBusy = busyCode === b.bookingId;
+                      return (
+                        <div
+                          key={b.bookingId}
+                          className="p-3.5 rounded-2xl bg-[#F8F7F4] border border-[#111113]/15 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                dir="ltr"
+                                className="px-2 py-0.5 rounded bg-[#FACC15] text-[#111113] font-mono font-bold text-[11px] border border-[#111113]/30"
+                              >
+                                {b.bookingId}
+                              </span>
+                              <h4 className="font-black text-sm text-[#111113] truncate">
+                                {b.attendee.fullName}
+                              </h4>
+                            </div>
+                            <p className="text-[11px] font-semibold text-[#111113]/60 mt-0.5">
+                              {b.attendee.area} · <span dir="ltr">{b.attendee.phone}</span>
+                            </p>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleToggleCheckIn(b, true)}
+                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs border border-emerald-800 shadow-[2px_2px_0px_#064E3B] shrink-0 cursor-pointer disabled:opacity-50"
+                          >
+                            {isAr ? 'تسجيل حضور ✝' : 'Check In'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1189,7 +1142,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             <div className="flex items-center justify-between pb-4 border-b border-[#111113]/15">
               <div>
                 <h3 className="text-lg font-black text-[#111113]">
-                  {isAr ? `تعديل بيانات الحجز (${editingBooking.bookingId})` : `Edit Booking (${editingBooking.bookingId})`}
+                  {isAr
+                    ? `تعديل بيانات الحجز (${editingBooking.bookingId})`
+                    : `Edit Booking (${editingBooking.bookingId})`}
                 </h3>
                 <p className="text-xs font-semibold text-[#111113]/60">
                   {editingBooking.attendee.fullName}
@@ -1275,7 +1230,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   <select
                     value={editForm.statusType}
                     onChange={(e) =>
-                      setEditForm({ ...editForm, statusType: e.target.value as 'student' | 'graduate' })
+                      setEditForm({
+                        ...editForm,
+                        statusType: e.target.value as 'student' | 'graduate',
+                      })
                     }
                     className="w-full px-4 py-2.5 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm font-bold"
                   >
@@ -1295,7 +1253,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                     className="w-4 h-4 accent-[#111113]"
                   />
                   <label htmlFor="edit-isDeacon" className="text-xs font-black text-[#111113]">
-                    {isAr ? 'شماس مرسام' : 'Orphan/Deacon'}
+                    {isAr ? 'شماس مرسام' : 'Deacon'}
                   </label>
                 </div>
               )}
@@ -1378,201 +1336,6 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
               >
                 {isAr ? 'نعم، حذف نهائي' : 'Yes, Delete'}
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= EVENT DAY QR SCANNER LIVE CAMERA MODAL ================= */}
-      {isScannerModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white border-2 border-[#111113] rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-[8px_8px_0px_#111113] space-y-6 my-8">
-            <div className="flex items-center justify-between pb-4 border-b border-[#111113]/15">
-              <div>
-                <h3 className="text-lg sm:text-xl font-black text-[#111113]">
-                  {isAr ? 'كاميرا فحص الـ QR (يوم الحفلة)' : 'Event Day QR Scanner Camera'}
-                </h3>
-                <p className="text-xs font-semibold text-[#111113]/65">
-                  {isAr ? 'قم بتوجيه الكاميرا نحو تذكرة الحاضر' : 'Point camera at attendee ticket QR'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  stopCamera();
-                  setIsScannerModalOpen(false);
-                  setScannedResult(null);
-                }}
-                className="p-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {cameraError ? (
-              <div className="p-4 rounded-xl bg-amber-50 border-2 border-amber-400 text-amber-900 text-xs font-bold">
-                {cameraError}
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-              <div className="space-y-4">
-                <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border-2 border-[#111113]">
-                  <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-                  <canvas ref={canvasRef} className="hidden" />
-
-                  {!cameraActive && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-[#111113]/80 text-white p-4">
-                      <button
-                        type="button"
-                        onClick={() => void startCamera()}
-                        className="px-5 py-3 rounded-xl bg-[#FACC15] text-[#111113] font-black text-sm border-2 border-[#111113]"
-                      >
-                        {isAr ? 'تشغيل الكاميرا' : 'Start Camera'}
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Manual Code Input */}
-                <div className="space-y-2 text-start pt-2">
-                  <label className="block text-xs font-black text-[#111113]">
-                    {isAr ? 'أو اكتب كود التذكرة (4 أرقام):' : 'Or enter 4-digit code manually:'}
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      maxLength={4}
-                      value={manualCode}
-                      onChange={(e) => setManualCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                      placeholder="1234"
-                      dir="ltr"
-                      className="w-32 px-4 py-2 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-base font-black text-center tracking-widest"
-                    />
-                    <button
-                      type="button"
-                      disabled={manualCode.length !== 4 || lookupBusy}
-                      onClick={() => {
-                        const code = manualCode;
-                        setManualCode('');
-                        void handleLookupScannedCode(code);
-                      }}
-                      className="flex-1 py-2 px-4 rounded-xl bg-[#111113] text-[#FACC15] font-black text-xs border-2 border-[#111113] disabled:opacity-50 cursor-pointer"
-                    >
-                      {lookupBusy ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : (isAr ? 'بحث بالكود' : 'Lookup')}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Scanned Attendee Card Result */}
-              <div className="bg-[#F8F7F4] border-2 border-[#111113] rounded-2xl p-5 space-y-4">
-                <h4 className="font-black text-sm text-[#111113] border-b border-[#111113]/10 pb-2">
-                  {isAr ? 'بيانات الشخص الذي تم مسحه:' : 'Scanned Attendee Info:'}
-                </h4>
-
-                {!scannedResult ? (
-                  <div className="py-12 text-center space-y-2 text-[#111113]/40">
-                    <QrCode className="w-12 h-12 mx-auto stroke-[1.5]" />
-                    <p className="text-xs font-bold">
-                      {isAr ? 'في انتظار مسح كود QR بالتسجيل...' : 'Waiting for QR scan...'}
-                    </p>
-                  </div>
-                ) : scannedResult.notFound ? (
-                  <div className="p-4 rounded-xl bg-red-50 border-2 border-red-500 text-red-900 text-center space-y-2">
-                    <AlertCircle className="w-8 h-8 mx-auto text-red-600" />
-                    <p className="font-black text-sm">
-                      {isAr ? `الكود (${scannedResult.code}) غير مسجل!` : `Code (${scannedResult.code}) not found!`}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setScannerPaused(false)}
-                      className="px-3 py-1.5 rounded-lg bg-red-600 text-white font-bold text-xs cursor-pointer"
-                    >
-                      {isAr ? 'إعادة المحاولة' : 'Retry'}
-                    </button>
-                  </div>
-                ) : (
-                  <div
-                    className={`p-4 rounded-xl border-2 space-y-3 ${
-                      scannedResult.booking?.checkedIn
-                        ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                        : 'bg-amber-50 border-amber-500 text-amber-950'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        dir="ltr"
-                        className="px-2.5 py-1 rounded-lg bg-[#111113] text-[#FACC15] font-mono font-black text-xs"
-                      >
-                        {scannedResult.booking?.bookingId}
-                      </span>
-                      {scannedResult.booking?.checkedIn ? (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-black text-[11px]">
-                          {isAr ? '✓ تم حضور هذا الشخص' : 'Checked In'}
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white font-black text-[11px]">
-                          {isAr ? 'لم يسجل حضور بعد' : 'Pending'}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <h5 className="font-black text-base">
-                        {scannedResult.booking?.attendee.fullName}
-                      </h5>
-                      <p className="text-xs font-bold opacity-80">
-                        {scannedResult.booking?.attendee.gender === 'male'
-                          ? scannedResult.booking?.attendee.isDeacon
-                            ? (isAr ? 'ولد · شماس' : 'Male · Deacon')
-                            : (isAr ? 'ولد' : 'Male')
-                          : (isAr ? 'بنت' : 'Female')} · {scannedResult.booking?.attendee.age} {isAr ? 'سنة' : 'yrs'} · {scannedResult.booking?.attendee.area}
-                      </p>
-                      <p dir="ltr" className="text-xs font-bold">
-                        {scannedResult.booking?.attendee.phone}
-                      </p>
-                    </div>
-
-                    <div className="pt-2 flex gap-2">
-                      {scannedResult.booking && !scannedResult.booking.checkedIn ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void handleToggleCheckIn(scannedResult.booking!, true, true);
-                          }}
-                          className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs border-2 border-emerald-800 shadow-[2px_2px_0px_#064E3B] cursor-pointer"
-                        >
-                          {isAr ? 'تأكيد الحضور ✝' : 'Confirm Check-In'}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (scannedResult.booking) {
-                              void handleToggleCheckIn(scannedResult.booking, false, true);
-                            }
-                          }}
-                          className="flex-1 py-2.5 px-3 rounded-xl bg-white text-amber-900 font-black text-xs border-2 border-amber-600 cursor-pointer"
-                        >
-                          {isAr ? 'إلغاء الحضور' : 'Undo'}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setScannedResult(null);
-                          setScannerPaused(false);
-                        }}
-                        className="py-2.5 px-3 rounded-xl bg-[#111113] text-white font-bold text-xs cursor-pointer"
-                      >
-                        {isAr ? 'التالي' : 'Next'}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         </div>

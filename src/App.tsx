@@ -7,6 +7,7 @@ import { EventGrid } from './components/EventGrid';
 import { BookingModal } from './components/BookingModal';
 import { LookupPage } from './components/LookupPage';
 import { AdminPage } from './components/AdminPage';
+import { ScannerPage } from './components/ScannerPage';
 import { TicketPassModal } from './components/TicketPassModal';
 import { MyBookingsDrawer } from './components/MyBookingsDrawer';
 import { EventDetailModal } from './components/EventDetailModal';
@@ -54,9 +55,25 @@ export default function App() {
     );
   };
 
+  const checkIsScannerRoute = () => {
+    const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    const hash = window.location.hash.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    return (
+      pathname === '/scanner' ||
+      pathname.endsWith('/scanner') ||
+      hash === '#scanner' ||
+      hash === '#/scanner' ||
+      hash.startsWith('#scanner/') ||
+      hash.startsWith('#/scanner/') ||
+      params.get('page') === 'scanner'
+    );
+  };
+
   const [activeBookingEvent, setActiveBookingEvent] = useState<EventItem | null>(null);
   const [isLookupOpen, setIsLookupOpen] = useState(false);
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(() => checkIsAdminRoute());
+  const [isScannerOpen, setIsScannerOpen] = useState<boolean>(() => checkIsScannerRoute());
   const [lookupInitialCode, setLookupInitialCode] = useState('');
   const [activeDetailEvent, setActiveDetailEvent] = useState<EventItem | null>(null);
   const [activeTicketPass, setActiveTicketPass] = useState<Booking | null>(null);
@@ -88,6 +105,7 @@ export default function App() {
   useEffect(() => {
     const onRouteChange = () => {
       setIsAdminOpen(checkIsAdminRoute());
+      setIsScannerOpen(checkIsScannerRoute());
     };
     window.addEventListener('hashchange', onRouteChange);
     window.addEventListener('popstate', onRouteChange);
@@ -157,8 +175,18 @@ export default function App() {
       {/* Global Click Ripple Layer */}
       <ClickRippleLayer />
 
-      {/* Show Admin Panel, Full-Page Booking Flow, Lookup Code Page, OR Main Landing Page */}
-      {isAdminOpen ? (
+      {/* Show Dedicated Scanner Page, Admin Panel, Full-Page Booking Flow, Lookup Code Page, OR Main Landing Page */}
+      {isScannerOpen ? (
+        <ScannerPage
+          event={mainEvent}
+          onGoToAdmin={() => {
+            setIsScannerOpen(false);
+            setIsAdminOpen(true);
+            window.history.pushState(null, '', '/admin');
+          }}
+          lang={lang}
+        />
+      ) : isAdminOpen ? (
         <AdminPage
           event={mainEvent}
           onClose={() => {
