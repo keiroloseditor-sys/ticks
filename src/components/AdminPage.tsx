@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   User,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   MapPin,
   Phone,
@@ -40,6 +42,7 @@ import {
 } from '../services/bookingsDb';
 
 const ADMIN_EMAIL = 'keiroloseditor@gmail.com';
+const ADMIN_LOGIN_EMAIL = 'admin@raphael2027.com';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -111,6 +114,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState<AdminTab>('list');
@@ -485,6 +489,50 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
     }
   };
 
+  const handlePasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!loginPassword) {
+      setAuthError(
+        isAr ? 'اكتب كلمة المرور أولاً.' : 'Please enter the password.'
+      );
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      await signInWithEmailAndPassword(auth, ADMIN_LOGIN_EMAIL, loginPassword);
+      setLoginPassword('');
+    } catch (err: unknown) {
+      console.error('Admin password sign-in error:', err);
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          isAr
+            ? 'الدخول بالباسورد غير مفعّل بعد. فعّل Email/Password من Firebase Console أولاً.'
+            : 'Password sign-in is not enabled yet in Firebase Console.'
+        );
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError(
+          isAr
+            ? 'محاولات دخول كثيرة. انتظر قليلاً وحاول تاني.'
+            : 'Too many attempts. Please wait and try again.'
+        );
+      } else {
+        setAuthError(
+          isAr
+            ? 'كلمة المرور غير صحيحة.'
+            : 'Incorrect password.'
+        );
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleSignOut = async () => {
     stopCamera();
     await signOut(auth);
@@ -594,8 +642,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
                   ? `الحساب (${user.email}) مش مصرح له بفتح بيانات المسجلين. سجّل بحساب الأدمن المعتمد.`
                   : `Account (${user.email}) is not authorized for the admin panel.`
                 : isAr
-                ? 'سجّل دخول بحساب جوجل المعتمد عشان تشوف قائمة المسجلين، تحذف أي حجز، وتستخدم ماسح الـ QR يوم الحفلة.'
-                : 'Sign in with the authorized Google account to manage registrations and scan QR codes.'}
+                ? 'اكتب كلمة المرور للدخول للوحة التحكم وماسح الـ QR يوم الحفلة، أو سجّل بحساب جوجل المعتمد.'
+                : 'Enter the password to open the control panel and QR scanner, or sign in with the authorized Google account.'}
             </p>
           </div>
 
@@ -606,23 +654,63 @@ export const AdminPage: React.FC<AdminPageProps> = ({ event, onClose, lang }) =>
             </div>
           )}
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             {!user ? (
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={authLoading}
-                className="w-full py-3.5 px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[2px_2px_0px_#111113] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                {authLoading ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Check className="w-5 h-5" />
-                )}
-                <span>
-                  {isAr ? 'تسجيل الدخول بحساب جوجل' : 'Sign in with Google'}
-                </span>
-              </button>
+              <>
+                <form onSubmit={handlePasswordSignIn} className="space-y-3 text-start">
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#111113]/75 mb-1.5">
+                      {isAr ? 'كلمة المرور' : 'Password'}
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="••••••••"
+                      dir="ltr"
+                      autoFocus
+                      className="w-full px-4 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:outline-none text-base font-bold text-center tracking-widest"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authLoading}
+                    className="w-full py-3.5 px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] active:translate-x-[1px] active:translate-y-[1px] active:shadow-[2px_2px_0px_#111113] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {authLoading ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Lock className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isAr ? 'دخول للوحة التحكم' : 'Enter Control Panel'}
+                    </span>
+                  </button>
+                </form>
+
+                <div className="flex items-center gap-3 text-[11px] font-bold text-[#111113]/40">
+                  <span className="h-px flex-1 bg-[#111113]/15" />
+                  <span>{isAr ? 'أو' : 'OR'}</span>
+                  <span className="h-px flex-1 bg-[#111113]/15" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={authLoading}
+                  className="w-full py-3 px-5 rounded-xl bg-[#111113] hover:bg-[#111113]/90 text-white font-black text-sm border-2 border-[#111113] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {authLoading ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Check className="w-4 h-4 text-[#FACC15]" />
+                  )}
+                  <span>
+                    {isAr ? 'تسجيل الدخول بحساب جوجل' : 'Sign in with Google'}
+                  </span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
