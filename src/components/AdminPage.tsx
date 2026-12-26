@@ -41,7 +41,7 @@ import {
 
 const ADMIN_EMAIL = 'keiroloseditor@gmail.com';
 const ADMIN_LOGIN_EMAIL = 'admin@raphael2027.com';
-const ADMIN_UID = 'HfWCRgAwdfM8y8afBq6xmq7GDmm2';
+const ADMIN_UID = 'SnEr5R57b3N5RvNtapVTcKvAe3h2';
 
 function toEnglishDigits(input: string): string {
   return input

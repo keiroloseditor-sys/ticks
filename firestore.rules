@@ -19,7 +19,7 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null
         && (
-          request.auth.uid == 'HfWCRgAwdfM8y8afBq6xmq7GDmm2'
+          request.auth.uid == 'SnEr5R57b3N5RvNtapVTcKvAe3h2'
           || (
             request.auth.token.email_verified == true
             && request.auth.token.email == 'keiroloseditor@gmail.com'
