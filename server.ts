@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { eq, desc } from 'drizzle-orm';
+import { sql, eq, desc } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import { bookingsTable } from './src/db/schema.ts';
 import { AREA_OPTIONS } from './src/data/areas';
@@ -22,13 +22,11 @@ function sanitizeAge(raw: string | undefined): string {
 
 async function ensureTableExists() {
   try {
-    // Try a simple select to ensure table exists
     await db.select().from(bookingsTable).limit(1);
   } catch (err) {
-    console.log('Tables may not be created yet, attempting creation or push...', err);
+    console.log('Tables may not be created yet, attempting creation...', err);
     try {
-      // Create table if not exists using SQL or drizzle push
-      await db.execute(`
+      await db.execute(sql`
         CREATE TABLE IF NOT EXISTS bookings (
           id SERIAL PRIMARY KEY,
           booking_id TEXT NOT NULL UNIQUE,
