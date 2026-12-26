@@ -1,10 +1,14 @@
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
+import { fileURLToPath } from 'url';
+import path from 'path';
 import { sql, eq, desc } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import { bookingsTable } from './src/db/schema.ts';
 import { AREA_OPTIONS } from './src/data/areas';
 import { INITIAL_EVENTS } from './src/data/events';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const VALID_AREAS = new Set(AREA_OPTIONS.map((a) => a.value));
 
@@ -66,7 +70,7 @@ async function startServer() {
 
   await ensureTableExists();
 
-  // API Routes
+  // 1. API Routes (MUST be registered before static/vite middleware)
   app.get('/api/health', (req, res) => {
     res.json({ status: 'ok', database: 'cloud-sql-postgres' });
   });
@@ -243,17 +247,27 @@ async function startServer() {
     }
   });
 
-  // Setup Vite middleware for frontend development
-  const vite = await createViteServer({
-    server: { middlewareMode: true },
-    appType: 'spa',
-  });
+  // 2. Frontend Static / Dev Middleware
+  const isProduction = process.env['NODE_ENV'] === 'production' || process.argv.includes('--production') || process.env['PORT'] !== undefined;
 
-  app.use(vite.middlewares);
+  if (isProduction) {
+    const distPath = path.join(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
 
-  const port = 3000;
+  const port = Number(process.env['PORT'] || 3000);
   app.listen(port, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${port}`);
+    console.log(`Server running on http://0.0.0.0:${port} (production mode: ${isProduction})`);
   });
 }
 
