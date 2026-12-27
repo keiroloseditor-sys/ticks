@@ -3,6 +3,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  documentId,
   getCountFromServer,
   getDoc,
   getDocs,
@@ -10,7 +11,12 @@ import {
   onSnapshot,
   orderBy,
   query,
+  Query,
+  QueryDocumentSnapshot,
+  QuerySnapshot,
+  DocumentData,
   runTransaction,
+  startAfter,
   updateDoc,
   writeBatch,
   serverTimestamp,
@@ -294,6 +300,45 @@ export async function listAllBookingsForAdmin(
     return snap.docs.map((d) =>
       mapDocToBooking(d.data() as FirestoreBookingDoc, fallbackEvent)
     );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, BOOKINGS_COLLECTION);
+  }
+}
+
+export async function fetchAllBookingsForExport(
+  fallbackEvent: EventItem
+): Promise<Booking[]> {
+  const PAGE_SIZE = 500;
+  const all: Booking[] = [];
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  try {
+    while (true) {
+      const q: Query<DocumentData> = lastDoc
+        ? query(
+            collection(db, BOOKINGS_COLLECTION),
+            orderBy('createdAt', 'desc'),
+            orderBy(documentId()),
+            startAfter(lastDoc),
+            limit(PAGE_SIZE)
+          )
+        : query(
+            collection(db, BOOKINGS_COLLECTION),
+            orderBy('createdAt', 'desc'),
+            orderBy(documentId()),
+            limit(PAGE_SIZE)
+          );
+
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      for (const d of snap.docs) {
+        all.push(mapDocToBooking(d.data() as FirestoreBookingDoc, fallbackEvent));
+      }
+      if (snap.docs.length < PAGE_SIZE) {
+        break;
+      }
+      lastDoc = snap.docs[snap.docs.length - 1];
+    }
+    return all;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, BOOKINGS_COLLECTION);
   }

@@ -7,6 +7,9 @@ import {
   CheckCircle2,
   Edit3,
   ExternalLink,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
   Link2,
   Loader2,
   Lock,
@@ -25,11 +28,13 @@ import { SiteConfig } from '../types/siteConfig';
 import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import {
   deleteBookingInDb,
+  fetchAllBookingsForExport,
   listAllBookingsForAdmin,
   setBookingCheckInInDb,
   subscribeToAllBookingsForAdmin,
   updateBookingInDb,
 } from '../services/bookingsDb';
+import { exportBookingsToExcel, exportBookingsToPdf } from '../utils/exportBookings';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -124,6 +129,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     statusType: 'student' as 'student' | 'graduate',
   });
   const [editBusy, setEditBusy] = useState(false);
+  const [exportingType, setExportingType] = useState<'pdf' | 'excel' | null>(null);
 
   const bannerTimerRef = useRef<number | null>(null);
 
@@ -387,6 +393,54 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         (b.attendee.area || '').toLowerCase().includes(raw)
     );
   }, [bookings, listSearchQuery]);
+
+  const handleExportExcel = useCallback(async () => {
+    if (bookings.length === 0 || exportingType) return;
+    setExportingType('excel');
+    try {
+      const allRecords =
+        bookings.length >= 1000 ? await fetchAllBookingsForExport(event) : bookings;
+      exportBookingsToExcel(allRecords, event, lang, siteConfig);
+      showBanner(
+        'success',
+        isAr
+          ? `تم حفظ كل الأسماء المسجلة بصيغة Excel (عدد المسجلين: ${allRecords.length})`
+          : `Saved all registered names to Excel (${allRecords.length} total)`
+      );
+    } catch (err) {
+      console.error(err);
+      showBanner(
+        'error',
+        isAr ? 'تعذر إنشاء ملف Excel. حاول مرة تانية.' : 'Failed to generate Excel file.'
+      );
+    } finally {
+      setExportingType(null);
+    }
+  }, [bookings, event, exportingType, isAr, lang, showBanner, siteConfig]);
+
+  const handleExportPdf = useCallback(async () => {
+    if (bookings.length === 0 || exportingType) return;
+    setExportingType('pdf');
+    try {
+      const allRecords =
+        bookings.length >= 1000 ? await fetchAllBookingsForExport(event) : bookings;
+      await exportBookingsToPdf(allRecords, event, lang, false, siteConfig);
+      showBanner(
+        'success',
+        isAr
+          ? `تم حفظ كل الأسماء المسجلة بصيغة PDF (عدد المسجلين: ${allRecords.length})`
+          : `Saved all registered names to PDF (${allRecords.length} total)`
+      );
+    } catch (err) {
+      console.error(err);
+      showBanner(
+        'error',
+        isAr ? 'تعذر إنشاء ملف PDF. حاول مرة تانية.' : 'Failed to generate PDF file.'
+      );
+    } finally {
+      setExportingType(null);
+    }
+  }, [bookings, event, exportingType, isAr, lang, showBanner, siteConfig]);
 
   const eventDaySearchResults = useMemo(() => {
     const raw = toEnglishDigits(eventDaySubmittedQuery || eventDaySearchQuery).trim().toLowerCase();
@@ -699,6 +753,107 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               >
                 <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />
               </button>
+            </section>
+
+            {/* New Dedicated Export Box directly above the Registered People List */}
+            <section className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] overflow-hidden">
+              {/* Distinctive Radiant Top Header Strip: إضافة جديدة */}
+              <div className="bg-[#111113] text-white px-4 sm:px-5 py-3 border-b-2 border-[#111113] flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="new-feature-badge inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#FEF08A] text-[#111113] font-black text-xs sm:text-[13px] tracking-tight whitespace-nowrap shrink-0 select-none">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 12 12"
+                      className="w-3 h-3 text-[#111113] footer-star shrink-0 relative z-10"
+                      fill="currentColor"
+                    >
+                      <path d="M6 0L7.35 4.65L12 6L7.35 7.35L6 12L4.65 7.35L0 6L4.65 4.65L6 0Z" />
+                    </svg>
+                    <span className="relative z-10">
+                      {isAr ? 'إضافة جديدة' : 'New Feature'}
+                    </span>
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 12 12"
+                      className="w-2.5 h-2.5 text-[#111113]/80 footer-star-delayed shrink-0 relative z-10"
+                      fill="currentColor"
+                    >
+                      <path d="M6 0L7.35 4.65L12 6L7.35 7.35L6 12L4.65 7.35L0 6L4.65 4.65L6 0Z" />
+                    </svg>
+                  </span>
+
+                  <span className="text-[11px] sm:text-xs font-bold text-white/75 truncate">
+                    {isAr ? 'تصدير وحفظ كشف المسجلين' : 'Export & Save Registrations'}
+                  </span>
+                </div>
+
+                <span className="text-[11px] font-mono font-bold text-[#FEF08A]/90 tabular-nums whitespace-nowrap shrink-0">
+                  {isAr ? `عدد المسجلين: ${bookings.length}` : `Registered: ${bookings.length}`}
+                </span>
+              </div>
+
+              <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-[#FACC15] border-2 border-[#111113] shadow-[2px_2px_0px_#111113] flex items-center justify-center shrink-0">
+                    <FileDown className="w-5 h-5 text-[#111113]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm sm:text-base font-black text-[#111113]">
+                        {isAr ? 'تحميل قائمة المسجلين (PDF أو Excel)' : 'Download Registrations List (PDF or Excel)'}
+                      </h2>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#111113] text-[#FACC15] text-xs font-black tabular-nums whitespace-nowrap">
+                        {isAr ? `عدد المسجلين: ${bookings.length}` : `Total: ${bookings.length}`}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-[#111113]/70 mt-1 tabular-nums">
+                      {isAr
+                        ? `احفظ كل الأسماء اللي سجلت (${bookings.length} شخص) كاملة في ملف PDF أو Excel بضغطة واحدة.`
+                        : `Save all registered attendees (${bookings.length} people) into a complete PDF or Excel file.`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+                  <div className="px-3.5 py-2 min-h-[44px] rounded-xl bg-white border-2 border-[#111113] flex items-center gap-2 whitespace-nowrap shrink-0">
+                    <Users className="w-4 h-4 text-[#111113]/70 shrink-0" />
+                    <span className="text-xs font-extrabold text-[#111113]/75">
+                      {isAr ? 'عدد المسجلين:' : 'Total:'}
+                    </span>
+                    <span className="text-sm font-black text-[#111113] tabular-nums">
+                      {bookings.length}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleExportExcel()}
+                    disabled={bookings.length === 0 || exportingType !== null}
+                    className="btn-brutal flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {exportingType === 'excel' ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{isAr ? 'تحميل Excel' : 'Download Excel'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleExportPdf()}
+                    disabled={bookings.length === 0 || exportingType !== null}
+                    className="btn-brutal flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {exportingType === 'pdf' ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <FileText className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>{isAr ? 'تحميل PDF' : 'Download PDF'}</span>
+                  </button>
+                </div>
+              </div>
             </section>
 
             {/* List Error */}
