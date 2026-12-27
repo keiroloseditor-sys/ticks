@@ -568,13 +568,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col">
       {/* Sticky Top Control Bar */}
       <header className="sticky top-0 z-40 bg-[#111113] text-white border-b-2 border-[#FACC15]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#FACC15] text-[#111113] flex items-center justify-center font-black shrink-0">
+        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FACC15] text-[#111113] flex items-center justify-center font-black shrink-0">
               ✝
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-black leading-tight truncate">
+              <h1 className="text-sm sm:text-lg font-black leading-tight truncate">
                 {isAr ? adminCfg.panelTitleAr : adminCfg.panelTitleEn}
               </h1>
               <p className="text-[11px] sm:text-xs font-semibold text-white/70 truncate">
@@ -583,17 +583,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handleCopyAdminLink}
-              className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               title={isAr ? 'نسخ لينك لوحة التحكم' : 'Copy admin link'}
             >
               {copiedLink ? (
-                <Check className="w-3.5 h-3.5 text-[#FACC15]" />
+                <Check className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-[#FACC15]" />
               ) : (
-                <Link2 className="w-3.5 h-3.5" />
+                <Link2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               )}
               <span className="hidden sm:inline">
                 {copiedLink ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ اللينك' : 'Copy Link'}
@@ -603,16 +603,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 sm:h-auto px-2.5 sm:px-3 sm:py-2 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              title={isAr ? 'الرجوع للموقع' : 'Back to Site'}
+              aria-label={isAr ? 'الرجوع للموقع' : 'Back to Site'}
             >
-              {isAr ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+              {isAr ? (
+                <ArrowRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              ) : (
+                <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              )}
               <span className="hidden sm:inline">{isAr ? 'الموقع' : 'Site'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleSignOut}
-              className="p-2 rounded-lg bg-white/10 hover:bg-red-500/80 text-white transition-colors cursor-pointer"
+              className="w-9 h-9 sm:w-auto sm:h-auto sm:p-2 rounded-lg bg-white/10 hover:bg-red-500/80 text-white flex items-center justify-center transition-colors cursor-pointer"
               title={isAr ? 'قفل لوحة التحكم' : 'Lock Control Panel'}
               aria-label={isAr ? 'قفل لوحة التحكم' : 'Lock Control Panel'}
             >
@@ -623,12 +629,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
         {/* Separated Tabs: Registrations List vs Event Day */}
         <div className="bg-[#1B1B1F] border-t border-white/10">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
+          <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
             {adminCfg.showListTab && (
               <button
                 type="button"
                 onClick={() => setActiveTab('list')}
-                className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
+                className={`min-h-[44px] px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 sm:gap-2.5 transition-all cursor-pointer ${
                   activeTab === 'list'
                     ? 'bg-[#FACC15] text-[#111113] shadow-[0_3px_0_#CA8A04]'
                     : 'bg-white/5 text-white/80 hover:bg-white/10'
@@ -637,7 +643,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <Users className="w-4 h-4 shrink-0" />
                 <span className="truncate">{isAr ? 'قائمة المسجلين' : 'Registrations List'}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums shrink-0 ${
                     activeTab === 'list' ? 'bg-[#111113] text-[#FACC15]' : 'bg-white/15 text-white'
                   }`}
                 >
@@ -650,7 +656,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('event-day')}
-                className={`px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
+                className={`min-h-[44px] px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 sm:gap-2.5 transition-all cursor-pointer ${
                   activeTab === 'event-day'
                     ? 'bg-emerald-500 text-white shadow-[0_3px_0_#15803D]'
                     : 'bg-white/5 text-white/80 hover:bg-white/10'
@@ -659,7 +665,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <QrCode className="w-4 h-4 shrink-0" />
                 <span className="truncate">{isAr ? 'يوم الحفلة' : 'Event Day'}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums ${
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums shrink-0 ${
                     activeTab === 'event-day'
                       ? 'bg-white text-emerald-700'
                       : 'bg-emerald-500/25 text-emerald-300'
@@ -705,14 +711,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
         {activeTab === 'list' ? (
           /* ================= PAGE 1: REGISTRATIONS LIST ONLY (TOTAL COUNT + EDIT & DELETE ONLY, NO CHECK-IN) ================= */
           <>
-            {/* Single KPI Card: Total Registered ONLY */}
-            <section className="max-w-sm">
-              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] p-5 flex items-center justify-between">
-                <div>
+            {/* Single KPI Card: Full-width on mobile, compact on tablet/desktop */}
+            <section className="w-full sm:max-w-sm">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] p-4 sm:p-5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-xs font-extrabold text-[#111113]/60">
                     {isAr ? 'إجمالي المسجلين' : 'Total Registered'}
                   </p>
@@ -720,15 +726,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     {stats.total}
                   </p>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center">
+                <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center shrink-0">
                   <Users className="w-6 h-6 text-[#111113]" />
                 </div>
               </div>
             </section>
 
-            {/* Search & Refresh Toolbar (No attendance filter) */}
-            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex items-center gap-3">
-              <div className="relative flex-1">
+            {/* Search & Refresh Toolbar (Equal 44px+ controls, no overflow on small phones) */}
+            <section className="bg-white border-2 border-[#111113] rounded-2xl p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 shadow-[3px_3px_0px_#111113]">
+              <div className="relative flex-1 min-w-0">
                 <Search className="w-4 h-4 text-[#111113]/45 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                 <input
                   type="text"
@@ -736,10 +742,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   onChange={(e) => setListSearchQuery(e.target.value)}
                   placeholder={
                     isAr
-                      ? 'ابحث بالاسم، رقم الموبايل، المنطقة، أو الكود (4 أرقام)...'
-                      : 'Search by name, phone, area, or 4-digit code...'
+                      ? 'ابحث بالاسم، الموبايل، المنطقة، أو الكود...'
+                      : 'Search by name, phone, area, or code...'
                   }
-                  className="w-full ps-10 pe-4 py-3 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm font-black text-[#111113]"
+                  className="w-full h-11 sm:h-12 ps-10 pe-3.5 rounded-xl bg-[#F8F7F4] border border-[#111113]/20 focus:border-[#111113] focus:outline-none text-xs sm:text-sm font-black text-[#111113]"
                 />
               </div>
 
@@ -747,7 +753,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 type="button"
                 onClick={() => void fetchAllBookings()}
                 disabled={loadingList}
-                className="p-3 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                 title={isAr ? 'تحديث القائمة' : 'Refresh'}
                 aria-label={isAr ? 'تحديث القائمة' : 'Refresh'}
               >
@@ -758,9 +764,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             {/* New Dedicated Export Box directly above the Registered People List */}
             <section className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-[4px_4px_0px_#111113] overflow-hidden">
               {/* Distinctive Radiant Top Header Strip: إضافة جديدة */}
-              <div className="bg-[#111113] text-white px-4 sm:px-5 py-3 border-b-2 border-[#111113] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="new-feature-badge inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#FEF08A] text-[#111113] font-black text-xs sm:text-[13px] tracking-tight whitespace-nowrap shrink-0 select-none">
+              <div className="bg-[#111113] text-white px-4 sm:px-5 py-3 border-b-2 border-[#111113] flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="new-feature-badge inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg border border-[#FEF08A] text-[#111113] font-black text-[11px] sm:text-[13px] tracking-tight whitespace-nowrap shrink-0 select-none">
                     <svg
                       aria-hidden="true"
                       viewBox="0 0 12 12"
@@ -782,31 +788,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </svg>
                   </span>
 
-                  <span className="text-[11px] sm:text-xs font-bold text-white/75 truncate">
+                  <span className="hidden sm:inline text-xs font-bold text-white/80 truncate">
                     {isAr ? 'تصدير وحفظ كشف المسجلين' : 'Export & Save Registrations'}
                   </span>
                 </div>
 
-                <span className="text-[11px] font-mono font-bold text-[#FEF08A]/90 tabular-nums whitespace-nowrap shrink-0">
+                <span className="text-[11px] sm:text-xs font-mono font-black text-[#FEF08A] tabular-nums whitespace-nowrap shrink-0">
                   {isAr ? `عدد المسجلين: ${bookings.length}` : `Registered: ${bookings.length}`}
                 </span>
               </div>
 
-              <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-[#FACC15] border-2 border-[#111113] shadow-[2px_2px_0px_#111113] flex items-center justify-center shrink-0">
+              <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+                  <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#FACC15] border-2 border-[#111113] shadow-[2px_2px_0px_#111113] flex items-center justify-center shrink-0">
                     <FileDown className="w-5 h-5 text-[#111113]" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-sm sm:text-base font-black text-[#111113]">
-                        {isAr ? 'تحميل قائمة المسجلين (PDF أو Excel)' : 'Download Registrations List (PDF or Excel)'}
-                      </h2>
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-[#111113] text-[#FACC15] text-xs font-black tabular-nums whitespace-nowrap">
-                        {isAr ? `عدد المسجلين: ${bookings.length}` : `Total: ${bookings.length}`}
-                      </span>
-                    </div>
-                    <p className="text-xs font-bold text-[#111113]/70 mt-1 tabular-nums">
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm sm:text-base font-black text-[#111113] leading-snug">
+                      {isAr ? 'تحميل قائمة المسجلين (PDF أو Excel)' : 'Download Registrations List (PDF or Excel)'}
+                    </h2>
+                    <p className="text-xs font-bold text-[#111113]/70 mt-0.5 leading-relaxed tabular-nums">
                       {isAr
                         ? `احفظ كل الأسماء اللي سجلت (${bookings.length} شخص) كاملة في ملف PDF أو Excel بضغطة واحدة.`
                         : `Save all registered attendees (${bookings.length} people) into a complete PDF or Excel file.`}
@@ -814,44 +815,47 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
-                  <div className="px-3.5 py-2 min-h-[44px] rounded-xl bg-white border-2 border-[#111113] flex items-center gap-2 whitespace-nowrap shrink-0">
-                    <Users className="w-4 h-4 text-[#111113]/70 shrink-0" />
-                    <span className="text-xs font-extrabold text-[#111113]/75">
-                      {isAr ? 'عدد المسجلين:' : 'Total:'}
+                {/* Symmetrical Action Controls: Full-width stacked counter + Equal 50/50 2-column buttons on mobile; clean inline row on desktop */}
+                <div className="w-full lg:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                  <div className="w-full sm:w-auto h-11 sm:h-12 px-3.5 rounded-xl bg-white border-2 border-[#111113] flex items-center justify-between sm:justify-center gap-2 whitespace-nowrap shrink-0">
+                    <span className="inline-flex items-center gap-2 text-xs font-extrabold text-[#111113]/80">
+                      <Users className="w-4 h-4 text-[#111113]/70 shrink-0" />
+                      <span>{isAr ? 'عدد المسجلين' : 'Total Registered'}</span>
                     </span>
-                    <span className="text-sm font-black text-[#111113] tabular-nums">
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#111113] text-[#FACC15] text-xs sm:text-sm font-black tabular-nums">
                       {bookings.length}
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleExportExcel()}
-                    disabled={bookings.length === 0 || exportingType !== null}
-                    className="btn-brutal flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {exportingType === 'excel' ? (
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    ) : (
-                      <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>{isAr ? 'تحميل Excel' : 'Download Excel'}</span>
-                  </button>
+                  <div className="grid grid-cols-2 gap-2.5 w-full sm:w-auto sm:flex sm:items-center">
+                    <button
+                      type="button"
+                      onClick={() => void handleExportExcel()}
+                      disabled={bookings.length === 0 || exportingType !== null}
+                      className="btn-brutal w-full sm:w-auto sm:min-w-[144px] h-12 px-3 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {exportingType === 'excel' ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{isAr ? 'تحميل Excel' : 'Download Excel'}</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleExportPdf()}
-                    disabled={bookings.length === 0 || exportingType !== null}
-                    className="btn-brutal flex-1 sm:flex-initial px-4 py-2.5 min-h-[44px] rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {exportingType === 'pdf' ? (
-                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                    ) : (
-                      <FileText className="w-4 h-4 shrink-0" />
-                    )}
-                    <span>{isAr ? 'تحميل PDF' : 'Download PDF'}</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportPdf()}
+                      disabled={bookings.length === 0 || exportingType !== null}
+                      className="btn-brutal w-full sm:w-auto sm:min-w-[144px] h-12 px-3 sm:px-5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] text-[#111113] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {exportingType === 'pdf' ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <FileText className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{isAr ? 'تحميل PDF' : 'Download PDF'}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1046,22 +1050,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           </p>
                         </div>
 
-                        <div className="flex items-center justify-between pt-2 border-t border-[#111113]/10 gap-2">
+                        <div className="flex items-center justify-between pt-2.5 border-t border-[#111113]/10 gap-2">
                           <a
                             href={`tel:${b.attendee.phone}`}
                             dir="ltr"
-                            className="text-xs font-bold text-blue-700 underline"
+                            className="min-h-[40px] inline-flex items-center text-xs font-bold text-blue-700 underline tabular-nums"
                           >
                             {b.attendee.phone}
                           </a>
 
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             {adminCfg.allowEdit && (
                               <button
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => handleOpenEdit(b)}
-                                className="px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-black cursor-pointer"
+                                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-black cursor-pointer"
                               >
                                 {isAr ? 'تعديل' : 'Edit'}
                               </button>
@@ -1071,7 +1075,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => setPendingDelete(b)}
-                                className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 border border-red-200 text-xs font-black cursor-pointer"
+                                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-black cursor-pointer"
                               >
                                 {isAr ? 'حذف' : 'Delete'}
                               </button>
@@ -1102,7 +1106,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 <span>{isAr ? 'صفحة الماسح' : 'Scanner Page'}</span>
               </a>
 
-              <div className="max-w-2xl mx-auto text-center space-y-3 pt-8 sm:pt-2">
+              <div className="max-w-2xl mx-auto text-center space-y-3 pt-12 sm:pt-2">
                 <div className="w-14 h-14 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] flex items-center justify-center mx-auto text-2xl">
                   📅
                 </div>
@@ -1127,8 +1131,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 }}
                 className="flex items-center gap-2 sm:gap-3"
               >
-                <div className="relative flex-1">
-                  <Search className="w-5 h-5 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 sm:w-5 sm:h-5 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
                   <input
                     type="text"
                     value={eventDaySearchQuery}
@@ -1138,10 +1142,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     }}
                     placeholder={
                       isAr
-                        ? 'اكتب الكود (4 أرقام) أو الاسم للبحث...'
-                        : 'Enter 4-digit code or name to search...'
+                        ? 'اكتب الكود أو الاسم للبحث...'
+                        : 'Enter 4-digit code or name...'
                     }
-                    className="w-full ps-11 pe-10 py-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 focus:border-[#111113] focus:outline-none text-sm sm:text-base font-black text-[#111113]"
+                    className="w-full h-11 sm:h-12 ps-10 sm:ps-11 pe-9 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 focus:border-[#111113] focus:outline-none text-xs sm:text-base font-black text-[#111113]"
                   />
                   {eventDaySearchQuery && (
                     <button
@@ -1150,7 +1154,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         setEventDaySearchQuery('');
                         setEventDaySubmittedQuery('');
                       }}
-                      className="absolute top-1/2 -translate-y-1/2 end-3 p-1 rounded-lg hover:bg-black/10 text-[#111113]/60 cursor-pointer"
+                      className="absolute top-1/2 -translate-y-1/2 end-2.5 p-1 rounded-lg hover:bg-black/10 text-[#111113]/60 cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1160,9 +1164,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 {/* Explicit Search Button next to the input */}
                 <button
                   type="submit"
-                  className="px-4 sm:px-6 py-3 rounded-xl bg-[#111113] hover:bg-black text-[#FACC15] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#CA8A04] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-2 cursor-pointer shrink-0"
+                  className="h-11 sm:h-12 px-3.5 sm:px-6 rounded-xl bg-[#111113] hover:bg-black text-[#FACC15] font-black text-xs sm:text-sm border-2 border-[#111113] shadow-[3px_3px_0px_#CA8A04] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shrink-0"
                 >
-                  <Search className="w-4 h-4" />
+                  <Search className="w-4 h-4 shrink-0" />
                   <span>{isAr ? 'بحث' : 'Search'}</span>
                 </button>
 
@@ -1170,7 +1174,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   type="button"
                   onClick={() => void fetchAllBookings()}
                   disabled={loadingList}
-                  className="p-3.5 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-[#FACC15] hover:bg-[#FBE165] border-2 border-[#111113] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                   title={isAr ? 'تحديث البيانات' : 'Refresh'}
                 >
                   <RefreshCw className={`w-4 h-4 ${loadingList ? 'animate-spin' : ''}`} />

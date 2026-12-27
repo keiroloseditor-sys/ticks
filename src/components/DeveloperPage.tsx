@@ -60,6 +60,7 @@ import {
   setBookingCheckInInDb,
   subscribeToAllBookingsForAdmin,
 } from '../services/bookingsDb';
+import { downloadStandaloneWebsiteHtml } from '../utils/exportStandaloneHtml';
 
 const DEV_AUTH_KEY = 'tazkarti_dev_auth';
 
@@ -1031,6 +1032,43 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     </div>
                   </div>
                 ))}
+              </div>
+
+              {/* Download Single-File Website HTML for VS Code & Live Browser Preview */}
+              <div className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm flex items-center justify-center shrink-0">
+                    <Code2 className="w-6 h-6 text-[#111113]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
+                      {isAr
+                        ? 'تحميل ملف الموقع الكامل (لفتحه في VS Code والمتصفح)'
+                        : 'Download Standalone Website File (VS Code & Browser)'}
+                    </h3>
+                    <p className="text-xs font-bold text-[#111113]/70 mt-0.5 leading-relaxed">
+                      {isAr
+                        ? 'ينزل كملف HTML واحد منظم (HTML + CSS + JS) يبان كوده البرمجي كامل داخل VS Code، وتقدر تفتحه في المتصفح أو Live Server وتشوف الموقع شغال بالتصميم الكامل.'
+                        : 'Downloads a single clean HTML + CSS + JS file readable in VS Code and viewable directly in any browser.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadStandaloneWebsiteHtml(draft);
+                    showBanner(
+                      'success',
+                      isAr
+                        ? 'تم تحميل ملف الموقع (raphael-feast-2027-website.html) بنجاح!'
+                        : 'Downloaded raphael-feast-2027-website.html!'
+                    );
+                  }}
+                  className="btn-editorial px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'تحميل ملف الموقع (.html)' : 'Download Website (.html)'}</span>
+                </button>
               </div>
 
               {/* Master Instant Switches */}
@@ -2232,6 +2270,39 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     </span>
                   </div>
                 </div>
+              </div>
+
+              {/* Download Standalone HTML for VS Code */}
+              <div className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
+                    <Code2 className="w-5 h-5 text-[#111113]" />
+                    <span>
+                      {isAr ? 'تصدير كود الموقع كملف واحد (HTML)' : 'Export Standalone Website File (HTML)'}
+                    </span>
+                  </h3>
+                  <p className="text-xs font-bold text-[#111113]/70 mt-1">
+                    {isAr
+                      ? 'ملف HTML متكامل يفتح في VS Code ككود برمجي مرتب وفي نفس الوقت يعمل كموقع حي بالمتصفح.'
+                      : 'Self-contained HTML + CSS + JS file ready for VS Code inspection and browser preview.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadStandaloneWebsiteHtml(draft);
+                    showBanner(
+                      'success',
+                      isAr
+                        ? 'تم تحميل ملف الموقع (raphael-feast-2027-website.html) بنجاح!'
+                        : 'Downloaded raphael-feast-2027-website.html!'
+                    );
+                  }}
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isAr ? 'تحميل ملف HTML الآن' : 'Download HTML File'}</span>
+                </button>
               </div>
 
               {/* Raw JSON Editor */}
