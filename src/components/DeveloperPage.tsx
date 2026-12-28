@@ -6,8 +6,10 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Camera,
   Check,
   CheckCircle2,
+  CheckSquare,
   Code2,
   Copy,
   Database,
@@ -17,13 +19,16 @@ import {
   Eye,
   EyeOff,
   FileJson,
+  FileSpreadsheet,
   Globe,
+  HardDrive,
+  History,
   KeyRound,
   LayoutGrid,
   Loader2,
-  Lock,
   LogOut,
   MapPin,
+  Monitor,
   Palette,
   Plus,
   QrCode,
@@ -34,10 +39,12 @@ import {
   Search,
   Shield,
   Sliders,
+  Sparkles,
   Terminal,
   Trash2,
   Upload,
   UserCheck,
+  Wrench,
   X,
 } from 'lucide-react';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -51,8 +58,11 @@ import {
 } from '../services/siteConfigDb';
 import {
   bulkDeleteAllBookingsInDb,
+  bulkDeleteByIdsInDb,
   bulkDeleteCancelledInDb,
   bulkResetCheckInsInDb,
+  bulkSetCheckInForIdsInDb,
+  bulkSetStatusForIdsInDb,
   createBookingWithOptionalCodeInDb,
   deleteBookingInDb,
   devUpdateFullBookingInDb,
@@ -61,8 +71,19 @@ import {
   subscribeToAllBookingsForAdmin,
 } from '../services/bookingsDb';
 import { downloadStandaloneWebsiteHtml } from '../utils/exportStandaloneHtml';
+import { DevLoginScreen } from './dev/DevLoginScreen';
+import { DevExportsTab } from './dev/DevExportsTab';
+import { ConfigSnapshot, DevBackupsTab } from './dev/DevBackupsTab';
+import {
+  CommandItem,
+  CommandPaletteModal,
+  InspectTicketModal,
+  LivePreviewModal,
+  ShareQrModal,
+} from './dev/DevModals';
 
 const DEV_AUTH_KEY = 'tazkarti_dev_auth';
+const SNAPSHOTS_KEY = 'tazkarti_dev_config_snapshots_v1';
 
 type DevSection =
   | 'overview'
@@ -70,13 +91,16 @@ type DevSection =
   | 'program-form'
   | 'admin-scanner'
   | 'bookings-master'
+  | 'exports-tools'
   | 'themes'
+  | 'backups'
   | 'diagnostics';
 
 interface DeveloperPageProps {
   event: EventItem;
   siteConfig: SiteConfig;
   lang: Language;
+  onToggleLang: () => void;
   onExitToSite: () => void;
 }
 
@@ -91,14 +115,27 @@ function csvCell(value: unknown): string {
   return `"${s}"`;
 }
 
+function isoToDatetimeLocal(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch {
+    return '';
+  }
+}
+
 export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   event,
   siteConfig,
   lang,
+  onToggleLang,
   onExitToSite,
 }) => {
   const isAr = lang === 'ar';
-  const expectedDevPassword = siteConfig.security.devPassword || DEFAULT_SITE_CONFIG.security.devPassword;
+  const expectedDevPassword =
+    siteConfig.security.devPassword || DEFAULT_SITE_CONFIG.security.devPassword;
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return (
@@ -106,15 +143,63 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       sessionStorage.getItem(DEV_AUTH_KEY) === 'true'
     );
   });
-  const [loginPassword, setLoginPassword] = useState('');
-  const [showLoginPass, setShowLoginPass] = useState(false);
-  const [authError, setAuthError] = useState('');
-  const [loginShake, setLoginShake] = useState(false);
 
   const [activeSection, setActiveSection] = useState<DevSection>('overview');
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
+
+  // Sub-tabs & helpers
+  const [copyLangTab, setCopyLangTab] = useState<'ar' | 'en' | 'both'>('ar');
+  const [bulkAreasInput, setBulkAreasInput] = useState('');
+
+  // Quick Command Palette, Live Preview, Share QR, Ticket Inspector
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [shareQrTarget, setShareQrTarget] = useState<{ title: string; url: string } | null>(null);
+  const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
+
+  // Local Config Snapshot History
+  const [snapshots, setSnapshots] = useState<ConfigSnapshot[]>(() => {
+    try {
+      const raw = localStorage.getItem(SNAPSHOTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const saveSnapshot = useCallback((cfg: SiteConfig, note: string) => {
+    const entry: ConfigSnapshot = {
+      id: `snap-${Date.now()}`,
+      savedAt: new Date().toISOString(),
+      note,
+      config: JSON.parse(JSON.stringify(cfg)) as SiteConfig,
+    };
+    setSnapshots((prev) => {
+      const next = [entry, ...prev].slice(0, 15);
+      try {
+        localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return next;
+    });
+  }, []);
+
+  // Keyboard shortcut Ctrl+K / Cmd+K
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isAuthenticated]);
 
   // Sync remote config updates when not actively editing unsaved changes
   useEffect(() => {
@@ -156,7 +241,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       },
       (err) => {
         console.error(err);
-        setBookingsError(isAr ? 'تعذر تحميل الحجوزات من قاعدة البيانات.' : 'Failed to load bookings.');
+        setBookingsError(isAr ? 'معرفتش أحمّل الحجوزات من القاعدة.' : 'Could not load bookings.');
         setLoadingBookings(false);
       },
       1000
@@ -169,16 +254,17 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     setHasUnsaved(true);
   }, []);
 
-  const handleSaveConfig = async (customConfig?: SiteConfig) => {
+  const handleSaveConfig = async (customConfig?: SiteConfig, snapshotLabel?: string) => {
     const target = customConfig || draft;
     setSavingConfig(true);
     try {
       await saveSiteConfigInDb(target);
+      saveSnapshot(target, snapshotLabel || (isAr ? 'حفظ تلقائي عند التحديث' : 'Saved configuration'));
       setHasUnsaved(false);
-      showBanner('success', isAr ? 'تم حفظ ونشر التغييرات على كل الموقع فوراً ✓' : 'Configuration saved & published live ✓');
+      showBanner('success', isAr ? 'تم الحفظ وتحديث الموقع ✓' : 'Saved & updated live ✓');
     } catch (err) {
       console.error(err);
-      showBanner('error', isAr ? 'فشل حفظ الإعدادات في قاعدة البيانات.' : 'Failed to save configuration.');
+      showBanner('error', isAr ? 'حصلت مشكلة أثناء الحفظ.' : 'Could not save settings.');
     } finally {
       setSavingConfig(false);
     }
@@ -189,30 +275,15 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     try {
       await resetSiteConfigInDb();
       setDraft(DEFAULT_SITE_CONFIG);
+      saveSnapshot(DEFAULT_SITE_CONFIG, isAr ? 'استرجاع الوضع الأساسي' : 'Reset to defaults');
       setHasUnsaved(false);
-      showBanner('warning', isAr ? 'تم استعادة كل الإعدادات للوضع الافتراضي' : 'Reset all settings to defaults');
+      showBanner('warning', isAr ? 'رجعت الإعدادات كلها للوضع الأساسي' : 'Settings reset to defaults');
     } catch (err) {
       console.error(err);
-      showBanner('error', isAr ? 'تعذر استعادة الإعدادات الافتراضية' : 'Failed to reset defaults');
+      showBanner('error', isAr ? 'مقدرتش أرجع الإعدادات للوضع الأساسي' : 'Failed to reset settings');
     } finally {
       setSavingConfig(false);
       setConfirmResetOpen(false);
-    }
-  };
-
-  // Password login handler
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    if (loginPassword.trim() === expectedDevPassword) {
-      localStorage.setItem(DEV_AUTH_KEY, 'true');
-      sessionStorage.setItem(DEV_AUTH_KEY, 'true');
-      setIsAuthenticated(true);
-      setLoginPassword('');
-    } else {
-      setAuthError(isAr ? 'كلمة مرور المبرمج غير صحيحة.' : 'Incorrect developer password.');
-      setLoginShake(true);
-      window.setTimeout(() => setLoginShake(false), 450);
     }
   };
 
@@ -226,10 +297,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   const originUrl = typeof window !== 'undefined' ? window.location.origin : '';
   const urls = useMemo(
     () => [
-      { id: 'home', labelAr: 'موقع الحجز العام', labelEn: 'Public Booking Site', path: '/', url: `${originUrl}/` },
-      { id: 'admin', labelAr: 'لوحة التحكم الإدارية', labelEn: 'Admin Panel', path: '/admin', url: `${originUrl}/admin` },
-      { id: 'scanner', labelAr: 'صفحة ماسح الـ QR', labelEn: 'QR Scanner', path: '/scanner', url: `${originUrl}/scanner` },
-      { id: 'dev', labelAr: 'بوابة المبرمج الشاملة', labelEn: 'Developer Portal', path: '/dev', url: `${originUrl}/dev` },
+      { id: 'home', labelAr: 'صفحة الحجز', labelEn: 'Booking Site', path: '/', url: `${originUrl}/` },
+      { id: 'admin', labelAr: 'لوحة الإدارة', labelEn: 'Admin Panel', path: '/admin', url: `${originUrl}/admin` },
+      { id: 'scanner', labelAr: 'ماسح الـ QR', labelEn: 'QR Scanner', path: '/scanner', url: `${originUrl}/scanner` },
+      { id: 'dev', labelAr: 'صفحة المطور', labelEn: 'Developer Page', path: '/dev', url: `${originUrl}/dev` },
     ],
     [originUrl]
   );
@@ -240,18 +311,33 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 1800);
-      showBanner('success', isAr ? 'تم نسخ الرابط' : 'Link copied');
+      showBanner('success', isAr ? 'اتنسخ الرابط' : 'Copied');
     } catch {
       showBanner('warning', text);
     }
   };
+
+  // Duplicate Phones Set (shared by Analytics Data Audit & Bookings Master Table)
+  const duplicatePhones = useMemo(() => {
+    const counts = new Map<string, number>();
+    bookings.forEach((b) => {
+      if (b.status === 'cancelled') return;
+      const clean = b.attendee.phone.trim();
+      if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+    });
+    const dupSet = new Set<string>();
+    counts.forEach((cnt, phone) => {
+      if (cnt > 1) dupSet.add(phone);
+    });
+    return dupSet;
+  }, [bookings]);
 
   // Analytics derived strictly from live bookings
   const analytics = useMemo(() => {
     const total = bookings.length;
     const confirmed = bookings.filter((b) => b.status === 'confirmed');
     const cancelled = bookings.filter((b) => b.status === 'cancelled');
-    const checkedIn = bookings.filter((b) => b.checkedIn);
+    const checkedIn = bookings.filter((b) => b.checkedIn && b.status === 'confirmed');
     const pending = confirmed.filter((b) => !b.checkedIn);
     const males = confirmed.filter((b) => b.attendee.gender === 'male');
     const females = confirmed.filter((b) => b.attendee.gender === 'female');
@@ -259,15 +345,46 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     const students = confirmed.filter((b) => b.attendee.statusType === 'student');
     const graduates = confirmed.filter((b) => b.attendee.statusType === 'graduate');
 
-    const areaMap = new Map<string, number>();
+    const areaStats = new Map<string, { total: number; checkedIn: number }>();
     confirmed.forEach((b) => {
       const a = b.attendee.area || 'غير محدد';
-      areaMap.set(a, (areaMap.get(a) || 0) + 1);
+      const cur = areaStats.get(a) || { total: 0, checkedIn: 0 };
+      cur.total += 1;
+      if (b.checkedIn) cur.checkedIn += 1;
+      areaStats.set(a, cur);
     });
-    const areaBreakdown = Array.from(areaMap.entries()).sort((a, b) => b[1] - a[1]);
+    const areaBreakdown = Array.from(areaStats.entries()).sort((a, b) => b[1].total - a[1].total);
+
+    // Age brackets
+    let under18 = 0;
+    let age18to22 = 0;
+    let age23to28 = 0;
+    let over28 = 0;
+    let ageSum = 0;
+    let ageCount = 0;
+
+    confirmed.forEach((b) => {
+      const n = Number(b.attendee.age);
+      if (Number.isFinite(n) && n > 0) {
+        ageSum += n;
+        ageCount += 1;
+        if (n < 18) under18 += 1;
+        else if (n <= 22) age18to22 += 1;
+        else if (n <= 28) age23to28 += 1;
+        else over28 += 1;
+      }
+    });
+    const avgAge = ageCount > 0 ? (ageSum / ageCount).toFixed(1) : '—';
+
+    // Data quality checks
+    const duplicateCount = confirmed.filter((b) => duplicatePhones.has(b.attendee.phone.trim())).length;
+    const missingAddressCount = confirmed.filter(
+      (b) => !b.attendee.address || b.attendee.address.trim() === 'غير محدد' || b.attendee.address.trim().length < 3
+    ).length;
 
     const cap = Number(draft.site.maxCapacity) || 0;
     const remaining = cap > 0 ? Math.max(0, cap - confirmed.length) : null;
+    const capacityRate = cap > 0 ? Math.min(100, Math.round((confirmed.length / cap) * 100)) : 0;
     const checkInRate = confirmed.length > 0 ? Math.round((checkedIn.length / confirmed.length) * 100) : 0;
 
     return {
@@ -282,23 +399,57 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       studentsCount: students.length,
       graduatesCount: graduates.length,
       areaBreakdown,
+      ageBrackets: [
+        { labelAr: 'أقل من 18', labelEn: '< 18', count: under18 },
+        { labelAr: '18 – 22', labelEn: '18–22', count: age18to22 },
+        { labelAr: '23 – 28', labelEn: '23–28', count: age23to28 },
+        { labelAr: 'أكبر من 28', labelEn: '> 28', count: over28 },
+      ],
+      avgAge,
+      duplicateCount,
+      missingAddressCount,
       remaining,
+      capacityRate,
       checkInRate,
     };
-  }, [bookings, draft.site.maxCapacity]);
+  }, [bookings, draft.site.maxCapacity, duplicatePhones]);
 
   // Bookings Master section states
   const [bookingSearch, setBookingSearch] = useState('');
-  const [bookingFilter, setBookingFilter] = useState<'all' | 'confirmed' | 'cancelled' | 'checked-in' | 'pending'>('all');
+  const [bookingFilter, setBookingFilter] = useState<
+    'all' | 'confirmed' | 'cancelled' | 'checked-in' | 'pending' | 'duplicates'
+  >('all');
+  const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female' | 'deacon'>('all');
+  const [areaFilter, setAreaFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'code' | 'name' | 'age'>('newest');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [busyBookingCode, setBusyBookingCode] = useState<string | null>(null);
+  const [selectionBusy, setSelectionBusy] = useState(false);
+
+  const masterAreaList = useMemo(() => {
+    const s = new Set<string>();
+    draft.form.areas.forEach((a) => s.add(a.value));
+    bookings.forEach((b) => {
+      if (b.attendee.area) s.add(b.attendee.area);
+    });
+    return Array.from(s);
+  }, [draft.form.areas, bookings]);
 
   const filteredMasterBookings = useMemo(() => {
     const q = toEnglishDigits(bookingSearch).trim().toLowerCase();
-    return bookings.filter((b) => {
+    const list = bookings.filter((b) => {
       if (bookingFilter === 'confirmed' && b.status !== 'confirmed') return false;
       if (bookingFilter === 'cancelled' && b.status !== 'cancelled') return false;
       if (bookingFilter === 'checked-in' && !b.checkedIn) return false;
       if (bookingFilter === 'pending' && (b.checkedIn || b.status !== 'confirmed')) return false;
+      if (bookingFilter === 'duplicates' && !duplicatePhones.has(b.attendee.phone.trim())) return false;
+
+      if (genderFilter === 'male' && b.attendee.gender !== 'male') return false;
+      if (genderFilter === 'female' && b.attendee.gender !== 'female') return false;
+      if (genderFilter === 'deacon' && (b.attendee.gender !== 'male' || !b.attendee.isDeacon)) return false;
+
+      if (areaFilter !== 'all' && b.attendee.area !== areaFilter) return false;
+
       if (!q) return true;
       return (
         b.bookingId.includes(q) ||
@@ -307,7 +458,28 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         (b.attendee.area || '').toLowerCase().includes(q)
       );
     });
-  }, [bookings, bookingSearch, bookingFilter]);
+
+    const sorted = [...list];
+    if (sortBy === 'oldest') sorted.reverse();
+    else if (sortBy === 'code') sorted.sort((a, b) => a.bookingId.localeCompare(b.bookingId));
+    else if (sortBy === 'name') sorted.sort((a, b) => a.attendee.fullName.localeCompare(b.attendee.fullName, 'ar'));
+    else if (sortBy === 'age') sorted.sort((a, b) => (Number(a.attendee.age) || 0) - (Number(b.attendee.age) || 0));
+    return sorted;
+  }, [bookings, bookingSearch, bookingFilter, genderFilter, areaFilter, sortBy, duplicatePhones]);
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const visibleIds = filteredMasterBookings.map((b) => b.bookingId);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.includes(id));
+    if (allSelected) {
+      setSelectedIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedIds(Array.from(new Set([...selectedIds, ...visibleIds])));
+    }
+  };
 
   // Add/Edit Booking Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -354,7 +526,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
   // Diagnostics states
   const [pingResult, setPingResult] = useState<{ ok: boolean; latencyMs: number; error?: string } | null>(null);
+  const [pingHistory, setPingHistory] = useState<Array<{ time: string; ok: boolean; latencyMs: number }>>([]);
   const [pingBusy, setPingBusy] = useState(false);
+  const [seedBusy, setSeedBusy] = useState(false);
   const [rawJsonDraft, setRawJsonDraft] = useState('');
   const [jsonError, setJsonError] = useState('');
 
@@ -405,7 +579,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     a.download = `bookings-export-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showBanner('success', isAr ? 'تم تصدير ملف Excel (CSV) بنجاح' : 'CSV exported');
+    showBanner('success', isAr ? 'نزل ملف الإكسيل (CSV)' : 'CSV downloaded');
   };
 
   const handleExportBookingsJSON = () => {
@@ -416,7 +590,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     a.download = `bookings-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showBanner('success', isAr ? 'تم تحميل النسخة الاحتياطية JSON' : 'JSON backup downloaded');
+    showBanner('success', isAr ? 'نزلت نسخة الحجوزات JSON' : 'JSON backup downloaded');
   };
 
   const handleImportBookingsJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -426,15 +600,15 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       const text = await file.text();
       const parsed = JSON.parse(text);
       if (!Array.isArray(parsed)) {
-        showBanner('error', isAr ? 'الملف غير صالح (يجب أن يكون مصفوفة JSON)' : 'Invalid JSON backup array');
+        showBanner('error', isAr ? 'الملف ده مش مظبوط، لازم يكون JSON' : 'Invalid JSON file');
         return;
       }
       setBulkBusy(true);
       const count = await importBookingsInDb(event, parsed);
-      showBanner('success', isAr ? `تم استيراد ${count} حجز بنجاح` : `Imported ${count} bookings`);
+      showBanner('success', isAr ? `تمت إضافة ${count} حجز من الملف` : `Imported ${count} bookings`);
     } catch (err) {
       console.error(err);
-      showBanner('error', isAr ? 'تعذر قراءة أو استيراد الملف' : 'Failed to import JSON backup');
+      showBanner('error', isAr ? 'معرفتش أقرأ الملف ده' : 'Failed to import JSON');
     } finally {
       setBulkBusy(false);
       e.target.value = '';
@@ -461,10 +635,17 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         checkedIn: addForm.checkedIn,
       });
       setIsAddModalOpen(false);
-      setAddForm((prev) => ({ ...prev, customCode: '', fullName: '', phone: '', secondaryPhone: '', address: '' }));
-      showBanner('success', isAr ? `تم إضافة الحجز بنجاح بالكود #${created.bookingId}` : `Created booking #${created.bookingId}`);
+      setAddForm((prev) => ({
+        ...prev,
+        customCode: '',
+        fullName: '',
+        phone: '',
+        secondaryPhone: '',
+        address: '',
+      }));
+      showBanner('success', isAr ? `اتسجل الحجز بكود #${created.bookingId}` : `Created #${created.bookingId}`);
     } catch (err) {
-      showBanner('error', err instanceof Error ? err.message : isAr ? 'فشل إضافة الحجز' : 'Create failed');
+      showBanner('error', err instanceof Error ? err.message : isAr ? 'مقدرتش أسجل الحجز' : 'Create failed');
     } finally {
       setAddBusy(false);
     }
@@ -511,10 +692,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       };
       await devUpdateFullBookingInDb(updated);
       setEditingMasterBooking(null);
-      showBanner('success', isAr ? `تم تحديث الحجز #${updated.bookingId}` : `Updated #${updated.bookingId}`);
+      showBanner('success', isAr ? `اتعدّل الحجز #${updated.bookingId}` : `Updated #${updated.bookingId}`);
     } catch (err) {
       console.error(err);
-      showBanner('error', isAr ? 'تعذر حفظ التعديلات' : 'Failed to save edit');
+      showBanner('error', isAr ? 'حصلت مشكلة في حفظ التعديل' : 'Failed to save');
     } finally {
       setEditMasterBusy(false);
     }
@@ -526,172 +707,121 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     try {
       if (bulkActionModal === 'reset-checkins') {
         const count = await bulkResetCheckInsInDb(bookings);
-        showBanner('warning', isAr ? `تم تصفير حضور ${count} شخص بنجاح` : `Reset ${count} check-ins`);
+        showBanner('warning', isAr ? `اتصفر حضور ${count} شخص` : `Reset ${count} check-ins`);
       } else if (bulkActionModal === 'delete-cancelled') {
         const count = await bulkDeleteCancelledInDb(bookings);
-        showBanner('warning', isAr ? `تم حذف ${count} حجز ملغي نهائياً` : `Deleted ${count} cancelled bookings`);
+        showBanner('warning', isAr ? `اتمسح ${count} حجز ملغي` : `Deleted ${count} cancelled`);
       } else if (bulkActionModal === 'wipe-all') {
         if (wipeConfirmWord.trim().toUpperCase() !== 'DELETE') {
           setBulkBusy(false);
           return;
         }
         const count = await bulkDeleteAllBookingsInDb(bookings);
-        showBanner('error', isAr ? `تم مسح جميع الحجوزات (${count})` : `Wiped ${count} bookings`);
+        showBanner('error', isAr ? `اتمسحت كل الحجوزات (${count})` : `Deleted ${count} bookings`);
       }
       setBulkActionModal(null);
       setWipeConfirmWord('');
     } catch (err) {
       console.error(err);
-      showBanner('error', isAr ? 'تعذر تنفيذ العملية الجماعية' : 'Bulk action failed');
+      showBanner('error', isAr ? 'العملية مكملتش' : 'Action failed');
     } finally {
       setBulkBusy(false);
     }
   };
 
-  // Developer Auth Screen (Matching Booking Site Aesthetic & Effects)
+  const handleSelectedBatch = async (
+    action: 'checkin' | 'uncheck' | 'cancel' | 'confirm' | 'delete'
+  ) => {
+    if (selectedIds.length === 0) return;
+    setSelectionBusy(true);
+    try {
+      let count = 0;
+      if (action === 'checkin') count = await bulkSetCheckInForIdsInDb(selectedIds, true);
+      else if (action === 'uncheck') count = await bulkSetCheckInForIdsInDb(selectedIds, false);
+      else if (action === 'cancel') count = await bulkSetStatusForIdsInDb(selectedIds, 'cancelled');
+      else if (action === 'confirm') count = await bulkSetStatusForIdsInDb(selectedIds, 'confirmed');
+      else if (action === 'delete') count = await bulkDeleteByIdsInDb(selectedIds);
+      setSelectedIds([]);
+      showBanner(
+        action === 'delete' ? 'warning' : 'success',
+        isAr ? `اتنفذت العملية على ${count} حجز` : `Updated ${count} bookings`
+      );
+    } catch {
+      showBanner('error', isAr ? 'معرفتش أنفذ العملية على المحددين' : 'Batch operation failed');
+    } finally {
+      setSelectionBusy(false);
+    }
+  };
+
+  // Developer Auth Screen
   if (!isAuthenticated) {
     return (
-      <div
-        className="min-h-screen bg-[#EFECE6] text-[#111113] flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden"
-        dir={isAr ? 'rtl' : 'ltr'}
-      >
-        {/* Decorative Floating Geometric Accents (Same as HeroBanner) */}
-        <span
-          aria-hidden="true"
-          className="anim-float-slow pointer-events-none block absolute top-10 right-[8%] w-6 h-6 rounded-md bg-[#FACC15] border-2 border-[#111113] rotate-12 shadow-brutal-sm"
-        />
-        <span
-          aria-hidden="true"
-          className="anim-float-reverse pointer-events-none block top-24 left-[10%] absolute w-5 h-5 rounded-full bg-[#FBE165] border-2 border-[#111113]"
-        />
-        <span
-          aria-hidden="true"
-          className="anim-float-reverse pointer-events-none block bottom-16 right-[12%] absolute w-4 h-4 rounded-sm bg-[#111113] rotate-45 opacity-15"
-        />
-        <span
-          aria-hidden="true"
-          className="anim-float-slow pointer-events-none block bottom-20 left-[8%] absolute w-8 h-8 rounded-full bg-[#FACC15]/45 border-2 border-[#111113]/40"
-        />
-
-        <div className="relative z-10 w-full max-w-md space-y-5">
-          {/* Top Pulsing Badge matching HeroBanner */}
-          <div className="text-center">
-            <div className="anim-pop-in inline-flex items-center gap-2 font-mono text-xs bg-white border-2 border-[#111113] px-4 py-1.5 rounded-full shadow-brutal-sm">
-              <span className="relative flex h-2.5 w-2.5 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#FACC15] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#FACC15] border border-[#111113]" />
-              </span>
-              <span className="font-black text-[#111113]">
-                {isAr ? siteConfig.site.churchNameAr : siteConfig.site.churchNameEn}
-              </span>
-            </div>
-          </div>
-
-          <div
-            className={`anim-fade-up relative bg-white border-2 border-[#111113] rounded-3xl p-6 sm:p-8 shadow-brutal-xl space-y-6 ${
-              loginShake ? 'anim-shake' : ''
-            }`}
-          >
-            {/* Floating Corner Lock Stamp */}
-            <div
-              className={`absolute -top-3.5 ${
-                isAr ? 'left-6' : 'right-6'
-              } inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm`}
-            >
-              <Terminal className="w-3.5 h-3.5 text-[#111113]" />
-              <span className="text-[11px] font-black text-[#111113]">
-                {isAr ? 'صلاحية المبرمج' : 'Developer Access'}
-              </span>
-            </div>
-
-            <div className="flex flex-col items-center text-center space-y-3 pt-2">
-              <div className="w-16 h-16 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal flex items-center justify-center">
-                <Terminal className="w-8 h-8 text-[#111113] stroke-[2.3]" />
-              </div>
-
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-black text-[#111113] leading-tight">
-                  {isAr ? 'بوابة ' : 'Developer '}
-                  <span className="relative inline-block isolate">
-                    <span className="relative z-10">{isAr ? 'المبرمج الشاملة' : 'Master Portal'}</span>
-                    <span
-                      aria-hidden="true"
-                      className="anim-highlighter absolute inset-x-[-0.1em] bottom-[0.06em] h-[0.28em] bg-[#FBE165] z-0"
-                    />
-                  </span>
-                </h1>
-                <p className="text-xs sm:text-sm font-semibold text-[#111113]/70 mt-1.5 leading-relaxed">
-                  {isAr
-                    ? 'التحكم الكامل في موقع الحجز ولوحة الإدارة وماسح التذاكر'
-                    : 'Full System Control for Booking, Admin & Scanner'}
-                </p>
-              </div>
-            </div>
-
-            {authError && (
-              <div className="p-3 rounded-xl bg-red-50 border-2 border-red-400 text-red-800 text-xs font-black flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-                <span>{authError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-black text-[#111113]/80 mb-1.5">
-                  {isAr ? 'كلمة مرور المبرمج (Developer Key)' : 'Developer Password'}
-                </label>
-                <div className="relative">
-                  <input
-                    type={showLoginPass ? 'text' : 'password'}
-                    value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="••••"
-                    dir="ltr"
-                    autoFocus
-                    className="w-full px-4 py-3.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] focus:bg-white focus:outline-none text-lg font-mono font-black text-[#111113] text-center tracking-widest shadow-brutal-sm"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLoginPass((v) => !v)}
-                    className="absolute top-1/2 -translate-y-1/2 end-3 p-1.5 rounded-lg text-[#111113]/60 hover:text-[#111113] hover:bg-[#EFECE6] cursor-pointer"
-                    aria-label="Toggle visibility"
-                  >
-                    {showLoginPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="btn-editorial w-full py-3.5 px-5 rounded-xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Lock className="w-4 h-4" />
-                <span>{isAr ? 'دخول بوابة المبرمج' : 'Unlock Developer Portal'}</span>
-              </button>
-            </form>
-
-            <button
-              type="button"
-              onClick={onExitToSite}
-              className="btn-brutal w-full py-2.5 px-4 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] font-black text-xs border-2 border-[#111113] shadow-brutal-sm flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              {isAr ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
-              <span>{isAr ? 'العودة لموقع الحجز' : 'Back to Public Site'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <DevLoginScreen
+        siteConfig={siteConfig}
+        lang={lang}
+        expectedPassword={expectedDevPassword}
+        onToggleLang={onToggleLang}
+        onExitToSite={onExitToSite}
+        onSuccessLogin={(rememberMe) => {
+          sessionStorage.setItem(DEV_AUTH_KEY, 'true');
+          if (rememberMe) {
+            localStorage.setItem(DEV_AUTH_KEY, 'true');
+          } else {
+            localStorage.removeItem(DEV_AUTH_KEY);
+          }
+          setIsAuthenticated(true);
+        }}
+      />
     );
   }
 
-  const navItems: Array<{ id: DevSection; labelAr: string; labelEn: string; icon: React.ReactNode }> = [
-    { id: 'overview', labelAr: 'نظرة عامة والروابط', labelEn: 'Overview & Links', icon: <LayoutGrid className="w-4 h-4 shrink-0" /> },
-    { id: 'booking-site', labelAr: 'إعدادات موقع الحجز', labelEn: 'Booking Site Copy', icon: <Globe className="w-4 h-4 shrink-0" /> },
-    { id: 'program-form', labelAr: 'البرنامج والمناطق والاستمارة', labelEn: 'Program & Form', icon: <Sliders className="w-4 h-4 shrink-0" /> },
-    { id: 'admin-scanner', labelAr: 'لوحة التحكم والماسح والأمان', labelEn: 'Admin, Scanner & Auth', icon: <Shield className="w-4 h-4 shrink-0" /> },
-    { id: 'bookings-master', labelAr: 'إدارة الحجوزات الشاملة', labelEn: 'Master Bookings', icon: <Database className="w-4 h-4 shrink-0" /> },
-    { id: 'themes', labelAr: 'المظهر والألوان', labelEn: 'Themes & Visuals', icon: <Palette className="w-4 h-4 shrink-0" /> },
-    { id: 'diagnostics', labelAr: 'تشخيص النظام و JSON', labelEn: 'System & JSON', icon: <Code2 className="w-4 h-4 shrink-0" /> },
+  const navGroups: Array<{
+    groupAr: string;
+    groupEn: string;
+    items: Array<{ id: DevSection; labelAr: string; labelEn: string; icon: React.ReactNode; badge?: string | number }>;
+  }> = [
+    {
+      groupAr: 'الأساسيات',
+      groupEn: 'Core',
+      items: [
+        { id: 'overview', labelAr: 'الملخص والتحليلات', labelEn: 'Overview', icon: <LayoutGrid className="w-4 h-4 shrink-0" /> },
+        { id: 'bookings-master', labelAr: 'كل الحجوزات', labelEn: 'All Bookings', icon: <Database className="w-4 h-4 shrink-0" />, badge: bookings.length },
+      ],
+    },
+    {
+      groupAr: 'التحكم في الموقع',
+      groupEn: 'Site Setup',
+      items: [
+        { id: 'booking-site', labelAr: 'كلام ومواعيد الموقع', labelEn: 'Site Text & Dates', icon: <Globe className="w-4 h-4 shrink-0" /> },
+        { id: 'program-form', labelAr: 'الفقرات والاستمارة', labelEn: 'Program & Form', icon: <Sliders className="w-4 h-4 shrink-0" /> },
+        { id: 'themes', labelAr: 'الألوان والشكل', labelEn: 'Colors & Theme', icon: <Palette className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+    {
+      groupAr: 'الإدارة والأدوات',
+      groupEn: 'Admin & Tools',
+      items: [
+        { id: 'admin-scanner', labelAr: 'الإدارة والماسح والأمان', labelEn: 'Admin & Security', icon: <Shield className="w-4 h-4 shrink-0" /> },
+        { id: 'exports-tools', labelAr: 'التصدير والواتساب', labelEn: 'Exports & WhatsApp', icon: <FileSpreadsheet className="w-4 h-4 shrink-0" /> },
+        { id: 'backups', labelAr: 'النسخ وسجل التعديل', labelEn: 'Backups & History', icon: <History className="w-4 h-4 shrink-0" />, badge: hasUnsaved ? '!' : undefined },
+        { id: 'diagnostics', labelAr: 'فحص القاعدة و JSON', labelEn: 'Connection & JSON', icon: <Code2 className="w-4 h-4 shrink-0" /> },
+      ],
+    },
+  ];
+
+  const allCommands: CommandItem[] = [
+    { id: 'go-overview', labelAr: 'افتح الملخص والتحليلات', labelEn: 'Open Overview', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('overview') },
+    { id: 'go-bookings', labelAr: 'افتح جدول كل الحجوزات', labelEn: 'Open All Bookings', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('bookings-master') },
+    { id: 'go-copy', labelAr: 'عدّل كلام ومواعيد الموقع', labelEn: 'Edit Site Text & Dates', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('booking-site') },
+    { id: 'go-form', labelAr: 'عدّل الفقرات والمناطق وخانات الحجز', labelEn: 'Edit Program & Areas', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('program-form') },
+    { id: 'go-admin', labelAr: 'الباسوردات وإعدادات الإدارة والماسح', labelEn: 'Passwords & Admin', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('admin-scanner') },
+    { id: 'go-exports', labelAr: 'تصدير Excel وكشف الحضور والواتساب', labelEn: 'Exports & WhatsApp', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('exports-tools') },
+    { id: 'go-themes', labelAr: 'تغيير ألوان الموقع', labelEn: 'Themes & Colors', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('themes') },
+    { id: 'go-backups', labelAr: 'النسخ الاحتياطي وسجل التغييرات', labelEn: 'Backups & Diff', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('backups') },
+    { id: 'go-diag', labelAr: 'فحص Firebase وتعديل JSON', labelEn: 'Diagnostics & JSON', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('diagnostics') },
+    { id: 'act-preview', labelAr: 'معاينة شكل الموقع قبل الحفظ', labelEn: 'Open Live Preview', hintAr: 'أكشن', hintEn: 'Action', onRun: () => setIsPreviewOpen(true) },
+    { id: 'act-add', labelAr: 'إضافة حجز جديد يدوياً', labelEn: 'Create New Booking', hintAr: 'أكشن', hintEn: 'Action', onRun: () => { setActiveSection('bookings-master'); setIsAddModalOpen(true); } },
+    { id: 'act-html', labelAr: 'تنزيل الموقع ملف HTML واحد', labelEn: 'Download Standalone HTML', hintAr: 'أكشن', hintEn: 'Action', onRun: () => { downloadStandaloneWebsiteHtml(draft); showBanner('success', isAr ? 'نزل ملف الموقع HTML' : 'Downloaded HTML'); } },
   ];
 
   const themeOptions: Array<{
@@ -702,43 +832,69 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     primaryHex: string;
     bgHex: string;
     inkHex: string;
+    btnTextHex: string;
   }> = [
-    { id: 'default', nameAr: 'الذهبي الاحتفالي (الافتراضي)', nameEn: 'Festive Gold (Default)', descAr: 'التصميم الأصلي بالكريمي الفاتح والأصفر الذهبي', primaryHex: '#FACC15', bgHex: '#F8F7F4', inkHex: '#111113' },
-    { id: 'royal', nameAr: 'الأزرق الملكي', nameEn: 'Royal Sapphire', descAr: 'أزرق احترافي عالي التباين مع خلفية هادئة', primaryHex: '#2563EB', bgHex: '#F3F6FA', inkHex: '#0F172A' },
-    { id: 'emerald', nameAr: 'الزمردي الحديث', nameEn: 'Modern Emerald', descAr: 'أخضر زمردي مشرق يناسب احتفالات الشباب', primaryHex: '#10B981', bgHex: '#F2FAF6', inkHex: '#062E22' },
-    { id: 'crimson', nameAr: 'القرمزي الاحتفالي', nameEn: 'Festive Crimson', descAr: 'لون قرمزي ملكي مع أزرار واضحة', primaryHex: '#E11D48', bgHex: '#FDF5F5', inkHex: '#111113' },
-    { id: 'midnight', nameAr: 'الداكن العصري', nameEn: 'Midnight Accent', descAr: 'أزرار داكنة فخمة تنعكس للذهبي عند التمرير', primaryHex: '#18181B', bgHex: '#F4F4F5', inkHex: '#111113' },
+    { id: 'default', nameAr: 'الأصفر الأصلي', nameEn: 'Original Yellow', descAr: 'الألوان الأساسية بتاعة الموقع (كريمي وأصفر)', primaryHex: '#FACC15', bgHex: '#F8F7F4', inkHex: '#111113', btnTextHex: '#111113' },
+    { id: 'royal', nameAr: 'أزرق', nameEn: 'Blue', descAr: 'لون أزرق واضح مع خلفية هادية', primaryHex: '#2563EB', bgHex: '#F3F6FA', inkHex: '#0F172A', btnTextHex: '#FFFFFF' },
+    { id: 'emerald', nameAr: 'أخضر', nameEn: 'Green', descAr: 'درجة أخضر مريحة للعين', primaryHex: '#10B981', bgHex: '#F2FAF6', inkHex: '#062E22', btnTextHex: '#062E22' },
+    { id: 'crimson', nameAr: 'أحمر', nameEn: 'Red', descAr: 'لون أحمر قوي وزراير واضحة', primaryHex: '#E11D48', bgHex: '#FDF5F5', inkHex: '#111113', btnTextHex: '#FFFFFF' },
+    { id: 'midnight', nameAr: 'أسود وذهبي', nameEn: 'Dark & Gold', descAr: 'زراير سوداء بتقلب ذهبي عند الوقوف عليها', primaryHex: '#18181B', bgHex: '#F4F4F5', inkHex: '#111113', btnTextHex: '#FACC15' },
   ];
+
+  const selectedThemeMeta = themeOptions.find((t) => t.id === draft.theme.preset) || themeOptions[0];
 
   return (
     <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col" dir={isAr ? 'rtl' : 'ltr'}>
-      {/* Sticky Navbar matching Header.tsx */}
+      {/* Sticky Single-Row Navbar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-sm border-b-2 border-[#111113] shadow-brutal-sm">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-[#111113] flex items-center justify-center shrink-0">
               <Terminal className="w-4 h-4 stroke-[2.5]" />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-[#111113] whitespace-nowrap truncate">
-                {isAr ? 'بوابة المبرمج الشاملة' : 'Developer Portal'}
-              </h1>
-              <p className="text-[10.5px] font-bold text-[#111113]/60 whitespace-nowrap truncate">
-                {isAr ? siteConfig.site.churchNameAr : siteConfig.site.churchNameEn}
-              </p>
-            </div>
+            <h1 className="text-xs sm:text-sm font-black text-[#111113] whitespace-nowrap truncate">
+              {isAr ? 'لوحة المطور' : 'Developer Panel'}
+            </h1>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsCommandOpen(true)}
+              className="btn-brutal px-2.5 sm:px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              title="Ctrl + K"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{isAr ? 'بحث سريع' : 'Search'}</span>
+              <span className="hidden lg:inline font-mono text-[10px] text-[#111113]/55">Ctrl+K</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsPreviewOpen(true)}
+              className="btn-brutal px-2.5 sm:px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Monitor className="w-3.5 h-3.5 text-[#CA8A04]" />
+              <span className="hidden md:inline">{isAr ? 'معاينة الموقع' : 'Preview'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleLang}
+              className="btn-brutal px-2.5 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap cursor-pointer"
+            >
+              {isAr ? 'EN' : 'عربي'}
+            </button>
+
             {hasUnsaved && (
               <button
                 type="button"
                 onClick={() => void handleSaveConfig()}
                 disabled={savingConfig}
-                className="btn-brutal px-3.5 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
+                className="btn-brutal px-3 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-60"
               >
                 {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>{isAr ? 'حفظ ونشر الآن' : 'Save & Publish'}</span>
+                <span>{isAr ? 'حفظ' : 'Save'}</span>
               </button>
             )}
 
@@ -746,36 +902,26 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               href="/"
               target="_blank"
               rel="noopener noreferrer"
-              className="btn-brutal hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap"
+              className="btn-brutal hidden xl:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap"
             >
               <ExternalLink className="w-3.5 h-3.5 text-[#CA8A04]" />
-              <span>{isAr ? 'موقع الحجز' : 'Booking Site'}</span>
-            </a>
-
-            <a
-              href="/admin"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-brutal hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black whitespace-nowrap"
-            >
-              <Shield className="w-3.5 h-3.5 text-emerald-700" />
-              <span>{isAr ? 'لوحة التحكم' : 'Admin'}</span>
+              <span>{isAr ? 'صفحة الحجز' : 'Site'}</span>
             </a>
 
             <button
               type="button"
               onClick={onExitToSite}
-              className="btn-brutal px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="btn-brutal px-2.5 sm:px-3 py-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1 whitespace-nowrap cursor-pointer"
             >
               {isAr ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{isAr ? 'خروج للموقع' : 'Exit'}</span>
+              <span className="hidden sm:inline">{isAr ? 'خروج' : 'Exit'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleLock}
               className="btn-brutal p-2 rounded-xl bg-[#111113] hover:bg-red-600 text-[#FACC15] hover:text-white border-2 border-[#111113] shadow-brutal-sm transition-colors cursor-pointer"
-              title={isAr ? 'قفل بوابة المبرمج' : 'Lock Portal'}
+              title={isAr ? 'قفل اللوحة' : 'Lock'}
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -783,39 +929,32 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         </div>
       </header>
 
-      {/* Hero Editorial Strip matching HeroBanner.tsx */}
-      <section className="bg-[#EFECE6] border-b-2 border-[#111113] py-6 sm:py-8 px-4 sm:px-6 relative overflow-hidden">
-        {/* Decorative Floating Festive Accents */}
-        <span
-          aria-hidden="true"
-          className="anim-float-slow pointer-events-none block absolute top-4 right-[4%] w-4 h-4 sm:w-5 sm:h-5 rounded-md bg-[#FACC15] border-2 border-[#111113] rotate-12 opacity-80 shadow-brutal-sm"
-        />
-        <span
-          aria-hidden="true"
-          className="anim-float-reverse pointer-events-none block top-10 left-[5%] absolute w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#FBE165] border-2 border-[#111113] opacity-85"
-        />
-        <span
-          aria-hidden="true"
-          className="anim-float-slow pointer-events-none block bottom-4 left-[10%] absolute w-5 h-5 rounded-full bg-[#FACC15]/40 border border-[#111113]/40"
-        />
-
-        <div className="max-w-[1440px] mx-auto relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-          <div className="space-y-2.5">
-            {/* Live Indicator Pill matching HeroBanner */}
-            <div className="anim-pop-in inline-flex items-center gap-2 font-mono text-[11px] sm:text-xs bg-white border-2 border-[#111113] px-3.5 py-1 rounded-full shadow-brutal-sm">
-              <span className="relative flex h-2 w-2 shrink-0">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600" />
-              </span>
-              <span className="font-black text-[#111113]">
-                {isAr ? 'مربوط مباشرة بقاعدة البيانات · Firebase Live' : 'Connected Live · Firebase Firestore'}
-              </span>
+      {/* Hero Strip */}
+      <section className="bg-[#EFECE6] border-b-2 border-[#111113] py-6 sm:py-7 px-4 sm:px-6 relative overflow-hidden">
+        <div className="max-w-[1440px] mx-auto relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#111113]/65">
+              <span>{isAr ? siteConfig.site.churchNameAr : siteConfig.site.churchNameEn}</span>
+              <span aria-hidden="true">·</span>
+              <span>{isAr ? 'متصل مباشر بالقاعدة' : 'Live Database Connected'}</span>
+              {siteConfig.updatedAt && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    {isAr ? 'آخر حفظ: ' : 'Saved: '}
+                    {new Date(siteConfig.updatedAt).toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                </>
+              )}
             </div>
 
-            <h2 className="anim-fade-up text-2xl sm:text-4xl font-black text-[#111113] tracking-tight leading-tight">
-              {isAr ? 'مركز ' : 'Developer '}
+            <h2 className="text-2xl sm:text-3xl font-black text-[#111113] tracking-tight leading-tight">
+              {isAr ? 'مساحة تحكم ' : 'Developer '}
               <span className="relative inline-block isolate">
-                <span className="relative z-10">{isAr ? 'التحكم الرئيسي للمبرمج' : 'Master Control'}</span>
+                <span className="relative z-10">{isAr ? 'المطور الشاملة' : 'Control Center'}</span>
                 <span
                   aria-hidden="true"
                   className="anim-highlighter absolute inset-x-[-0.08em] bottom-[0.04em] h-[0.26em] bg-[#FBE165] z-0"
@@ -824,62 +963,103 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             </h2>
             <p className="text-xs sm:text-sm font-bold text-[#111113]/70">
               {isAr
-                ? 'نفس تجربة وتصميم موقع الحجز لتحرير كل النصوص، المواعيد، المناطق، الصلاحيات والحجوزات لحظياً.'
-                : 'Manage booking copy, schedule, neighborhoods, security & live reservations in real time.'}
+                ? 'عدّل كلام الموقع والمواعيد والمناطق والفقرات والألوان وتابع الحجوزات والواتساب من مكان واحد.'
+                : 'Edit texts, schedules, areas, themes, backups, WhatsApp lists, and live bookings in one place.'}
             </p>
           </div>
 
-          {/* Swiss Quote Status Box matching HeroBanner Welcome Box */}
-          <div className="notice-swiss group relative flex items-stretch bg-white border-2 border-[#111113] rounded-2xl overflow-hidden shadow-brutal md:max-w-sm w-full shrink-0">
-            <div
-              aria-hidden="true"
-              className="w-12 sm:w-14 shrink-0 bg-[#FACC15] border-e-2 border-[#111113] flex items-center justify-center transition-colors group-hover:bg-[#F4C409]"
-            >
-              <Quote className="w-5 h-5 text-[#111113] stroke-[2.2]" />
-            </div>
-            <div className="px-4 py-3 flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-[#111113]/60">
-                  {isAr ? 'حالة موقع الحجز الآن' : 'Booking Status'}
-                </span>
-                <span className="font-mono text-xs font-black tabular-nums text-[#CA8A04]">
-                  {analytics.confirmedCount} {isAr ? 'مؤكد' : 'Conf.'}
+          {/* Live Status Card + Instant Panic Actions */}
+          <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 lg:w-[410px] shrink-0 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Quote className="w-4 h-4 text-[#CA8A04] shrink-0" />
+                <span className="text-xs font-bold text-[#111113]/65">
+                  {isAr ? 'حالة الحجز دلوقتي' : 'Current Status'}
                 </span>
               </div>
-              <p className="text-sm font-black text-[#111113] mt-0.5">
-                {draft.site.isMaintenanceMode
-                  ? isAr
-                    ? 'وضع الصيانة مفعّل حالياً'
-                    : 'Maintenance Mode Active'
-                  : draft.site.isBookingOpen
-                  ? isAr
-                    ? 'الحجز مفتوح ويستقبل تسجيلات'
-                    : 'Booking Open & Live'
-                  : isAr
-                  ? 'الحجز مغلق للجمهور'
-                  : 'Booking Closed'}
-              </p>
+              <span className="font-mono text-xs font-black tabular-nums text-[#CA8A04]">
+                {analytics.confirmedCount} {isAr ? 'مؤكد' : 'Conf.'} · {analytics.checkedInCount} {isAr ? 'حضر' : 'In'}
+              </span>
             </div>
-            <span
-              aria-hidden="true"
-              className={`notice-swiss-bar pointer-events-none absolute bottom-0 inset-x-0 h-[3px] bg-[#111113] ${
-                isAr ? 'origin-right' : 'origin-left'
-              }`}
-            />
+
+            <p className="text-sm font-black text-[#111113]">
+              {draft.site.isMaintenanceMode
+                ? isAr
+                  ? 'الموقع في وضع الصيانة دلوقتي'
+                  : 'Maintenance Mode Active'
+                : draft.site.isBookingOpen
+                ? isAr
+                  ? 'الحجز شغال ومفتوح للناس'
+                  : 'Booking Open'
+                : isAr
+                ? 'الحجز مقفول دلوقتي'
+                : 'Booking Closed'}
+            </p>
+
+            <div className="flex flex-wrap gap-2 pt-0.5">
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => {
+                  const next: SiteConfig = {
+                    ...draft,
+                    site: { ...draft.site, isBookingOpen: !draft.site.isBookingOpen },
+                  };
+                  setDraft(next);
+                  void handleSaveConfig(
+                    next,
+                    next.site.isBookingOpen ? 'فتح الحجز سريع' : 'قفل الحجز سريع'
+                  );
+                }}
+                className={`btn-brutal flex-1 py-1.5 px-3 rounded-xl border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer whitespace-nowrap ${
+                  draft.site.isBookingOpen ? 'bg-red-100 text-red-950' : 'bg-emerald-100 text-emerald-950'
+                }`}
+              >
+                {draft.site.isBookingOpen
+                  ? isAr
+                    ? 'قفل الحجز فوراً'
+                    : 'Close Booking'
+                  : isAr
+                  ? 'فتح الحجز فوراً'
+                  : 'Open Booking'}
+              </button>
+
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => {
+                  const next: SiteConfig = {
+                    ...draft,
+                    site: { ...draft.site, isMaintenanceMode: !draft.site.isMaintenanceMode },
+                  };
+                  setDraft(next);
+                  void handleSaveConfig(
+                    next,
+                    next.site.isMaintenanceMode ? 'تشغيل الصيانة' : 'إلغاء الصيانة'
+                  );
+                }}
+                className={`btn-brutal py-1.5 px-3 rounded-xl border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  draft.site.isMaintenanceMode ? 'bg-[#FACC15] text-[#111113]' : 'bg-[#F8F7F4] text-[#111113]'
+                }`}
+              >
+                <Wrench className="w-3.5 h-3.5" />
+                <span>{draft.site.isMaintenanceMode ? (isAr ? 'اقفل الصيانة' : 'Exit Maint.') : isAr ? 'صيانة' : 'Maint.'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Unsaved Sticky Prompt Bar (Swiss Neo-Brutalist) */}
+      {/* Unsaved Sticky Prompt Bar */}
       {hasUnsaved && (
-        <div className="sticky top-[62px] z-30 bg-[#FACC15] border-b-2 border-[#111113] px-4 sm:px-6 py-2.5 shadow-brutal-sm">
+        <div className="bg-[#FACC15] border-b-2 border-[#111113] px-4 sm:px-6 py-2.5">
           <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-black text-[#111113]">
               <AlertTriangle className="w-4 h-4 text-[#111113] shrink-0" />
               <span>
                 {isAr
-                  ? 'يوجد تعديلات غير محفوظة. اضغط "حفظ ونشر التغييرات" لتطبيقها على كل الموقع فوراً.'
-                  : 'You have unsaved changes. Click Save & Publish to push them live.'}
+                  ? 'في تعديلات لسه متحفظتش — اضغط "حفظ التعديلات" عشان تنزل على الموقع.'
+                  : 'Unsaved changes — click Save Changes to update the site.'}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -891,7 +1071,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 }}
                 className="btn-brutal px-3 py-1.5 rounded-xl bg-white border-2 border-[#111113] text-[#111113] text-xs font-black shadow-brutal-sm cursor-pointer"
               >
-                {isAr ? 'تراجع' : 'Discard'}
+                {isAr ? 'تجاهل' : 'Discard'}
               </button>
               <button
                 type="button"
@@ -900,7 +1080,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 className="btn-brutal px-4 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                <span>{isAr ? 'حفظ ونشر التغييرات' : 'Save & Publish'}</span>
+                <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
               </button>
             </div>
           </div>
@@ -934,35 +1114,48 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         </div>
       )}
 
-      {/* Workspace Container: Sidebar + Main Viewport */}
+      {/* Workspace Container: Grouped Sidebar + Main Content */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto flex flex-col lg:flex-row gap-6 px-4 sm:px-6 py-6">
-        {/* Sidebar Navigation (Matching Booking Site Cards) */}
-        <aside className="lg:w-[275px] shrink-0 space-y-4">
-          <nav className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-2 flex lg:flex-col gap-1.5 overflow-x-auto">
-            {navItems.map((item) => {
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveSection(item.id)}
-                  className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-black flex items-center gap-2.5 whitespace-nowrap shrink-0 transition-all cursor-pointer border-2 ${
-                    isActive
-                      ? 'bg-[#FACC15] text-[#111113] border-[#111113] shadow-brutal-sm -translate-y-0.5'
-                      : 'text-[#111113]/75 border-transparent hover:bg-[#EFECE6] hover:border-[#111113]/30'
-                  }`}
-                >
-                  {item.icon}
-                  <span>{isAr ? item.labelAr : item.labelEn}</span>
-                </button>
-              );
-            })}
+        <aside className="lg:w-[280px] shrink-0 space-y-4">
+          <nav className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-2.5 flex lg:flex-col gap-2 overflow-x-auto">
+            {navGroups.map((grp, gIdx) => (
+              <div key={grp.groupEn} className={`flex lg:flex-col gap-1 shrink-0 ${gIdx > 0 ? 'lg:pt-2 lg:border-t lg:border-[#111113]/10' : ''}`}>
+                <p className="hidden lg:block px-2.5 pb-0.5 text-[11px] font-black text-[#111113]/50">
+                  {isAr ? grp.groupAr : grp.groupEn}
+                </p>
+                {grp.items.map((item) => {
+                  const isActive = activeSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveSection(item.id)}
+                      className={`px-3 py-2.5 rounded-xl text-xs sm:text-sm font-black flex items-center justify-between gap-2 whitespace-nowrap shrink-0 transition-all cursor-pointer border-2 ${
+                        isActive
+                          ? 'bg-[#FACC15] text-[#111113] border-[#111113] shadow-brutal-sm'
+                          : 'text-[#111113]/75 border-transparent hover:bg-[#EFECE6] hover:border-[#111113]/25'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        {item.icon}
+                        <span>{isAr ? item.labelAr : item.labelEn}</span>
+                      </span>
+                      {item.badge !== undefined && (
+                        <span className="font-mono text-[11px] font-black tabular-nums px-1.5 py-0.5 rounded-md bg-white/80 border border-[#111113]/30 text-[#111113]">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
 
-          {/* Compact Save Box in Sidebar */}
-          <div className="hidden lg:block bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-3">
+          {/* Compact Save Box */}
+          <div className="hidden lg:block bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-2.5">
             <p className="text-xs font-black text-[#111113]/70">
-              {isAr ? 'نشر الإعدادات المباشر' : 'Live Publish'}
+              {isAr ? 'حفظ الشغل' : 'Save & Reset'}
             </p>
             <button
               type="button"
@@ -971,39 +1164,50 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               className="btn-editorial w-full py-2.5 px-4 rounded-xl font-black text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               {savingConfig ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-              <span>{isAr ? 'حفظ كل الإعدادات' : 'Save All Settings'}</span>
+              <span>{isAr ? 'حفظ التعديلات' : 'Save Settings'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                saveSnapshot(draft, isAr ? 'لقطة يدوية' : 'Manual snapshot');
+                showBanner('success', isAr ? 'اتحفظت لقطة سريعة في سجل النسخ' : 'Snapshot saved');
+              }}
+              className="btn-brutal w-full py-2 px-3 rounded-xl bg-[#EFECE6] hover:bg-[#FACC15]/40 text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5" />
+              <span>{isAr ? 'حفظ نسخة احتياطية سريعة' : 'Quick Snapshot'}</span>
             </button>
             <button
               type="button"
               onClick={() => setConfirmResetOpen(true)}
-              className="btn-brutal w-full py-2 px-3 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              className="btn-brutal w-full py-2 px-3 rounded-xl bg-[#F8F7F4] hover:bg-red-50 text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>{isAr ? 'استعادة الافتراضي' : 'Reset Defaults'}</span>
+              <span>{isAr ? 'ترجيع الوضع الأساسي' : 'Reset to Defaults'}</span>
             </button>
           </div>
         </aside>
 
         {/* Main Content Viewport */}
         <main className="flex-1 min-w-0 space-y-6">
-          {/* ==================== 1. OVERVIEW & LINKS ==================== */}
+          {/* ==================== 1. OVERVIEW & ANALYTICS ==================== */}
           {activeSection === 'overview' && (
             <div key="overview" className="anim-step-in space-y-6">
               <div>
                 <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                  {isAr ? 'نظرة عامة والتحكم السريع' : 'Overview & Quick Controls'}
+                  {isAr ? 'الملخص والتحليلات' : 'Overview & Live Stats'}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                  {isAr ? 'إحصائيات مباشرة من قاعدة البيانات وروابط الوصول السريع لكل أقسام النظام' : 'Live Firestore metrics and instant master controls'}
+                  {isAr ? 'روابط الصفحات بالـ QR، أرقام المسجلين، وجودة البيانات' : 'Portal links with QR, live stats, and data checks'}
                 </p>
               </div>
 
-              {/* Quick Portal Links */}
+              {/* Portal Links + QR Share */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
                 {urls.map((u) => (
                   <div
                     key={u.id}
-                    className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-3 hover:-translate-y-0.5 transition-transform duration-200"
+                    className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-4 space-y-3"
                   >
                     <div>
                       <p className="text-xs sm:text-sm font-black text-[#111113]">{isAr ? u.labelAr : u.labelEn}</p>
@@ -1011,20 +1215,28 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         {u.path}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => void copyText(u.url, u.id)}
-                        className="btn-brutal flex-1 py-1.5 px-2.5 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="btn-brutal flex-1 py-1.5 px-2 rounded-xl bg-[#F8F7F4] hover:bg-[#EFECE6] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
                       >
                         {copiedId === u.id ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedId === u.id ? (isAr ? 'تم النسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
+                        <span>{copiedId === u.id ? (isAr ? 'اتنسخ' : 'Copied') : isAr ? 'نسخ' : 'Copy'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShareQrTarget({ title: isAr ? u.labelAr : u.labelEn, url: u.url })}
+                        className="btn-brutal p-1.5 rounded-xl bg-[#EFECE6] hover:bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm cursor-pointer"
+                        title={isAr ? 'مشاركة QR' : 'Show QR'}
+                      >
+                        <QrCode className="w-4 h-4" />
                       </button>
                       <a
                         href={u.path}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn-brutal py-1.5 px-3 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1"
+                        className="btn-brutal py-1.5 px-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         <span>{isAr ? 'فتح' : 'Open'}</span>
@@ -1034,51 +1246,47 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 ))}
               </div>
 
-              {/* Download Single-File Website HTML for VS Code & Live Browser Preview */}
-              <div className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                  <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm flex items-center justify-center shrink-0">
-                    <Code2 className="w-6 h-6 text-[#111113]" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                      {isAr
-                        ? 'تحميل ملف الموقع الكامل (لفتحه في VS Code والمتصفح)'
-                        : 'Download Standalone Website File (VS Code & Browser)'}
-                    </h3>
-                    <p className="text-xs font-bold text-[#111113]/70 mt-0.5 leading-relaxed">
-                      {isAr
-                        ? 'ينزل كملف HTML واحد منظم (HTML + CSS + JS) يبان كوده البرمجي كامل داخل VS Code، وتقدر تفتحه في المتصفح أو Live Server وتشوف الموقع شغال بالتصميم الكامل.'
-                        : 'Downloads a single clean HTML + CSS + JS file readable in VS Code and viewable directly in any browser.'}
-                    </p>
-                  </div>
+              {/* Real-time Stats Grid + Capacity Bar */}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  <StatCard label={isAr ? 'كل الحجوزات' : 'Total'} value={analytics.total} />
+                  <StatCard label={isAr ? 'المؤكدة' : 'Confirmed'} value={analytics.confirmedCount} tone="emerald" />
+                  <StatCard label={isAr ? 'الملغاة' : 'Cancelled'} value={analytics.cancelledCount} tone="red" />
+                  <StatCard label={isAr ? 'حضروا' : 'Checked In'} value={analytics.checkedInCount} sub={`${analytics.checkInRate}%`} tone="emerald" />
+                  <StatCard label={isAr ? 'لسه محضروش' : 'Pending'} value={analytics.pendingCount} tone="amber" />
+                  <StatCard
+                    label={isAr ? 'الأماكن الفاضلة' : 'Remaining'}
+                    value={analytics.remaining !== null ? analytics.remaining : '∞'}
+                    sub={draft.site.maxCapacity > 0 ? `/ ${draft.site.maxCapacity}` : isAr ? 'مفتوح' : 'Open'}
+                  />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadStandaloneWebsiteHtml(draft);
-                    showBanner(
-                      'success',
-                      isAr
-                        ? 'تم تحميل ملف الموقع (raphael-feast-2027-website.html) بنجاح!'
-                        : 'Downloaded raphael-feast-2027-website.html!'
-                    );
-                  }}
-                  className="btn-editorial px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>{isAr ? 'تحميل ملف الموقع (.html)' : 'Download Website (.html)'}</span>
-                </button>
+
+                {draft.site.maxCapacity > 0 && (
+                  <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal-sm p-4 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-black">
+                      <span>{isAr ? 'نسبة امتلاء القاعة من الحد الأقصى' : 'Capacity Progress'}</span>
+                      <span className="font-mono tabular-nums text-[#CA8A04]">
+                        {analytics.confirmedCount} / {draft.site.maxCapacity} ({analytics.capacityRate}%)
+                      </span>
+                    </div>
+                    <div className="h-3 rounded-full bg-[#EFECE6] border-2 border-[#111113] overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${
+                          analytics.capacityRate >= 90 ? 'bg-red-500' : 'bg-[#FACC15]'
+                        }`}
+                        style={{ width: `${analytics.capacityRate}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Master Instant Switches */}
-              <div className="relative bg-white border-2 border-[#111113] rounded-2xl shadow-brutal-lg p-5 space-y-4">
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-[#111113]/10">
                   <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
-                    <span className="w-8 h-8 rounded-xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center shadow-brutal-sm">
-                      <Sliders className="w-4 h-4 text-[#111113]" />
-                    </span>
-                    <span>{isAr ? 'مفاتيح التحكم الفورية في النظام' : 'Master System Switches'}</span>
+                    <Sliders className="w-4 h-4 text-[#CA8A04]" />
+                    <span>{isAr ? 'زراير التشغيل السريعة' : 'Quick Switches'}</span>
                   </h3>
                   <button
                     type="button"
@@ -1087,111 +1295,191 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     className="btn-brutal px-4 py-1.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm text-xs font-black disabled:opacity-40 cursor-pointer"
                   >
                     {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin inline me-1" /> : null}
-                    {isAr ? 'حفظ التبديلات' : 'Apply Switches'}
+                    {isAr ? 'حفظ' : 'Save'}
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   <SwitchTile
-                    title={isAr ? 'استقبال حجوزات جديدة' : 'Booking Open'}
-                    desc={isAr ? 'فتح أو إغلاق زر التسجيل للجمهور' : 'Allow new reservations'}
+                    title={isAr ? 'فتح الحجز' : 'Booking Open'}
+                    desc={isAr ? 'تشغيل أو قفل الحجز للناس' : 'Open or close registration'}
                     checked={draft.site.isBookingOpen}
                     onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, isBookingOpen: v } }))}
                   />
                   <SwitchTile
-                    title={isAr ? 'وضع الصيانة الشامل' : 'Maintenance Mode'}
-                    desc={isAr ? 'إظهار صفحة صيانة بدلاً من موقع الحجز' : 'Show maintenance page to visitors'}
+                    title={isAr ? 'وضع الصيانة' : 'Maintenance Mode'}
+                    desc={isAr ? 'عرض صفحة صيانة بدل الموقع' : 'Show maintenance screen'}
                     checked={draft.site.isMaintenanceMode}
                     dangerIfOn
                     onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, isMaintenanceMode: v } }))}
                   />
                   <SwitchTile
-                    title={isAr ? 'صفحة كود التعريف' : 'Lookup Code Page'}
-                    desc={isAr ? 'السماح بالبحث عن التذكرة بالكود' : 'Enable code lookup access'}
+                    title={isAr ? 'صفحة كود التعريف' : 'Lookup Code'}
+                    desc={isAr ? 'فتح البحث عن التذكرة بالكود' : 'Allow searching by code'}
                     checked={draft.site.lookupEnabled}
                     onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, lookupEnabled: v } }))}
                   />
                   <SwitchTile
-                    title={isAr ? 'لوحة التحكم (/admin)' : 'Admin Panel (/admin)'}
-                    desc={isAr ? 'تشغيل أو إيقاف دخول المشرفين' : 'Enable or pause admin panel'}
+                    title={isAr ? 'لوحة الإدارة (/admin)' : 'Admin Panel (/admin)'}
+                    desc={isAr ? 'فتح أو إيقاف صفحة الإدارة' : 'Enable or pause admin'}
                     checked={draft.adminControl.enabled}
                     onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, enabled: v } }))}
                   />
                   <SwitchTile
-                    title={isAr ? 'ماسح التذاكر (/scanner)' : 'QR Scanner (/scanner)'}
-                    desc={isAr ? 'تشغيل أو إيقاف كاميرا الفحص' : 'Enable standalone QR scanner'}
+                    title={isAr ? 'ماسح الـ QR (/scanner)' : 'QR Scanner (/scanner)'}
+                    desc={isAr ? 'فتح أو إيقاف كاميرا الدخول' : 'Enable QR scanner'}
                     checked={draft.scannerControl.enabled}
                     onChange={(v) => updateDraft((c) => ({ ...c, scannerControl: { ...c.scannerControl, enabled: v } }))}
                   />
                   <SwitchTile
-                    title={isAr ? 'قسم برنامج الحفلة' : 'Program Banner'}
-                    desc={isAr ? 'إظهار فقرات الحفلة بالصفحة الرئيسية' : 'Show event program section'}
+                    title={isAr ? 'فقرات الحفلة' : 'Program Section'}
+                    desc={isAr ? 'إظهار برنامج الحفلة في الرئيسية' : 'Show program on home'}
                     checked={draft.program.showProgramSection}
                     onChange={(v) => updateDraft((c) => ({ ...c, program: { ...c.program, showProgramSection: v } }))}
                   />
                 </div>
               </div>
 
-              {/* Real-time Stats Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                <StatCard label={isAr ? 'إجمالي الحجوزات' : 'Total'} value={analytics.total} />
-                <StatCard label={isAr ? 'المؤكدة' : 'Confirmed'} value={analytics.confirmedCount} tone="emerald" />
-                <StatCard label={isAr ? 'الملغاة' : 'Cancelled'} value={analytics.cancelledCount} tone="red" />
-                <StatCard label={isAr ? 'حضروا الحفلة' : 'Checked In'} value={analytics.checkedInCount} sub={`${analytics.checkInRate}%`} tone="emerald" />
-                <StatCard label={isAr ? 'لم يحضروا بعد' : 'Pending'} value={analytics.pendingCount} tone="amber" />
-                <StatCard
-                  label={isAr ? 'المتبقي من السعة' : 'Remaining'}
-                  value={analytics.remaining !== null ? analytics.remaining : '∞'}
-                  sub={draft.site.maxCapacity > 0 ? `/ ${draft.site.maxCapacity}` : isAr ? 'مفتوح' : 'Unlimited'}
-                />
-              </div>
-
-              {/* Breakdown Analytics */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Deep Analytics Row: Breakdown + Ages + Data Health */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {/* Breakdown */}
                 <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                   <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                    {isAr ? 'التوزيع الديموغرافي للحضور المؤكدين' : 'Confirmed Demographics'}
+                    {isAr ? 'توزيع المسجلين المؤكدين' : 'Attendee Breakdown'}
                   </h3>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="grid grid-cols-2 gap-2.5 text-center">
                     <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
-                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'شباب (أولاد)' : 'Males'}</p>
-                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">{analytics.malesCount}</p>
+                      <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'أولاد' : 'Males'}</p>
+                      <p className="text-xl font-black tabular-nums text-[#111113] mt-0.5">{analytics.malesCount}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
                       <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'بنات' : 'Females'}</p>
-                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">{analytics.femalesCount}</p>
+                      <p className="text-xl font-black tabular-nums text-[#111113] mt-0.5">{analytics.femalesCount}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
                       <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'شمامسة' : 'Deacons'}</p>
-                      <p className="anim-tick text-xl font-black tabular-nums text-[#CA8A04] mt-1">{analytics.deaconsCount}</p>
+                      <p className="text-xl font-black tabular-nums text-[#CA8A04] mt-0.5">{analytics.deaconsCount}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]">
                       <p className="text-xs text-[#111113]/65 font-bold">{isAr ? 'طلبة / خريجين' : 'Stud / Grad'}</p>
-                      <p className="anim-tick text-xl font-black tabular-nums text-[#111113] mt-1">
+                      <p className="text-lg font-black tabular-nums text-[#111113] mt-0.5">
                         {analytics.studentsCount} / {analytics.graduatesCount}
                       </p>
                     </div>
                   </div>
                 </div>
 
+                {/* Age Brackets */}
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
+                      {isAr ? 'الأعمار المسجلة' : 'Age Brackets'}
+                    </h3>
+                    <span className="text-xs font-mono font-black tabular-nums text-[#CA8A04]">
+                      {isAr ? `متوسط ${analytics.avgAge}` : `Avg ${analytics.avgAge}`}
+                    </span>
+                  </div>
+                  <div className="space-y-2.5 pt-1">
+                    {analytics.ageBrackets.map((br) => {
+                      const pct =
+                        analytics.confirmedCount > 0
+                          ? Math.round((br.count / analytics.confirmedCount) * 100)
+                          : 0;
+                      return (
+                        <div key={br.labelEn} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs font-black">
+                            <span>{isAr ? br.labelAr : br.labelEn}</span>
+                            <span className="font-mono tabular-nums text-[#111113]/75">
+                              {br.count} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-[#EFECE6] border border-[#111113] overflow-hidden">
+                            <div className="h-full bg-[#111113]" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Data Health Audit & Quick Jump */}
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3 flex flex-col justify-between">
+                  <div className="space-y-3">
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
+                      {isAr ? 'فحص جودة البيانات' : 'Data Audit'}
+                    </h3>
+
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-[#111113]">
+                          {isAr ? 'أرقام موبايل متكررة' : 'Duplicate Phones'}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#111113]/60">
+                          {isAr ? 'شخص مسجل أكتر من مرة بنفس الرقم' : 'Shared phone numbers'}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-mono text-base font-black tabular-nums ${
+                          analytics.duplicateCount > 0 ? 'text-amber-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {analytics.duplicateCount}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-[#111113]">
+                          {isAr ? 'عناوين غير مكتملة' : 'Short/Empty Addresses'}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#111113]/60">
+                          {isAr ? 'حجوزات بدون عنوان واضح' : 'Missing full address'}
+                        </p>
+                      </div>
+                      <span className="font-mono text-base font-black tabular-nums text-[#111113]">
+                        {analytics.missingAddressCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  {analytics.duplicateCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBookingFilter('duplicates');
+                        setActiveSection('bookings-master');
+                      }}
+                      className="btn-brutal w-full py-2 px-3 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer"
+                    >
+                      {isAr ? 'شوف الأرقام المكررة في الجدول' : 'Inspect Duplicates'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Area Breakdown + Latest Registrations */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
                   <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                    {isAr ? 'توزيع المناطق الجغرافية' : 'Registrations by Area'}
+                    {isAr ? 'عدد المسجلين في كل منطقة' : 'By Area'}
                   </h3>
                   {analytics.areaBreakdown.length === 0 ? (
                     <p className="text-xs font-bold text-[#111113]/45 py-4 text-center">
-                      {isAr ? 'لا توجد حجوزات بعد' : 'No data yet'}
+                      {isAr ? 'مفيش حجوزات لسه' : 'No data yet'}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
-                      {analytics.areaBreakdown.map(([areaName, count]) => {
-                        const pct = analytics.confirmedCount > 0 ? Math.round((count / analytics.confirmedCount) * 100) : 0;
+                      {analytics.areaBreakdown.map(([areaName, st]) => {
+                        const pct =
+                          analytics.confirmedCount > 0
+                            ? Math.round((st.total / analytics.confirmedCount) * 100)
+                            : 0;
                         return (
                           <div key={areaName} className="space-y-1">
                             <div className="flex items-center justify-between text-xs font-black">
                               <span className="text-[#111113]">{areaName}</span>
                               <span className="font-mono tabular-nums text-[#111113]/75">
-                                {count} ({pct}%)
+                                {st.total} ({pct}%) · {isAr ? `حضر ${st.checkedIn}` : `${st.checkedIn} in`}
                               </span>
                             </div>
                             <div className="h-2.5 rounded-full bg-[#EFECE6] border border-[#111113] overflow-hidden">
@@ -1203,6 +1491,87 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     </div>
                   )}
                 </div>
+
+                {/* Recent 6 Live Bookings */}
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
+                      {isAr ? 'آخر ناس سجلوا' : 'Latest Registrations'}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveSection('bookings-master')}
+                      className="text-xs font-black text-[#CA8A04] hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'عرض الكل' : 'View All'}
+                    </button>
+                  </div>
+                  {bookings.length === 0 ? (
+                    <p className="text-xs font-bold text-[#111113]/45 py-4 text-center">
+                      {isAr ? 'مفيش حجوزات لسه' : 'No bookings yet'}
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#111113]/10">
+                      {bookings.slice(0, 6).map((b) => (
+                        <button
+                          key={b.bookingId}
+                          type="button"
+                          onClick={() => setInspectedBooking(b)}
+                          className="w-full py-2 flex items-center justify-between gap-2 text-start hover:bg-[#F8F7F4] px-2 rounded-lg cursor-pointer transition-colors"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono text-xs font-black text-[#CA8A04] me-2">
+                              #{b.bookingId}
+                            </span>
+                            <span className="text-xs font-black text-[#111113]">
+                              {b.attendee.fullName}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-bold text-[#111113]/60 shrink-0">
+                            {b.attendee.area} · {b.checkedIn ? (isAr ? 'حضر' : 'In') : isAr ? 'مسجل' : 'Booked'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Standalone HTML quick banner */}
+              <div className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-[#FACC15] border-2 border-[#111113] shadow-brutal-sm flex items-center justify-center shrink-0">
+                    <Code2 className="w-6 h-6 text-[#111113]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-black text-[#111113]">
+                      {isAr
+                        ? 'تنزيل الموقع كملف HTML (لـ VS Code والمتصفح)'
+                        : 'Download Site as HTML File'}
+                    </h3>
+                    <p className="text-xs font-bold text-[#111113]/70 mt-0.5 leading-relaxed">
+                      {isAr
+                        ? 'بينزل الموقع كله في ملف HTML واحد بكوده كامل تقدر تراجعه في VS Code أو تفتحه في المتصفح زي ما هو بالضبط.'
+                        : 'Downloads a complete standalone HTML file ready for VS Code or browser preview.'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadStandaloneWebsiteHtml(draft);
+                    showBanner(
+                      'success',
+                      isAr
+                        ? 'نزل ملف الموقع (raphael-feast-2027-website.html)'
+                        : 'Downloaded raphael-feast-2027-website.html'
+                    );
+                  }}
+                  className="btn-editorial px-5 py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'تنزيل ملف HTML' : 'Download HTML'}</span>
+                </button>
               </div>
             </div>
           )}
@@ -1213,110 +1582,166 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                    {isAr ? 'التحكم الكامل في موقع الحجز' : 'Booking Site Content & Rules'}
+                    {isAr ? 'كلام ومواعيد موقع الحجز' : 'Booking Site Text & Schedule'}
                   </h2>
                   <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                    {isAr ? 'تعديل كل النصوص والمواعيد وسعة الحجز ووضع الصيانة والتنبيهات والفوتر' : 'Edit all text, schedule, capacity limits, notices, and footer'}
+                    {isAr ? 'عدّل الكلام العربي والإنجليزي والمواعيد ورسائل القفل والصيانة والفوتر' : 'Edit AR/EN texts, dates, capacity, notices, and footer'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveConfig()}
-                  disabled={savingConfig}
-                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{isAr ? 'حفظ ونشر التعديلات' : 'Save Changes'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1 p-1 bg-[#EFECE6] border-2 border-[#111113] rounded-xl">
+                    {(['ar', 'en', 'both'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => setCopyLangTab(tab)}
+                        className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                          copyLangTab === tab ? 'bg-[#FACC15] text-[#111113] border border-[#111113]' : 'text-[#111113]/70'
+                        }`}
+                      >
+                        {tab === 'ar' ? 'عربي' : tab === 'en' ? 'English' : isAr ? 'الاتنين' : 'Both'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveConfig()}
+                    disabled={savingConfig}
+                    className="btn-brutal px-4 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+                  </button>
+                </div>
               </div>
 
-              {/* Status, Capacity & Maintenance */}
+              {/* 1. Status, Capacity & Maintenance */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
-                  {isAr ? '1. حالة الحجز، السعة القصوى، ووضع الصيانة' : '1. Booking Status, Capacity & Maintenance'}
+                  {isAr ? '1. حالة الحجز وعدد الأماكن والصيانة' : '1. Booking Status, Limit & Maintenance'}
                 </h3>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <FieldInput
-                    label={isAr ? 'الحد الأقصى للتذاكر (0 = مفتوح بلا حد)' : 'Max Capacity (0 = Unlimited)'}
+                    label={isAr ? 'الحد الأقصى للتذاكر (0 = مفتوح)' : 'Max Capacity (0 = Unlimited)'}
                     type="number"
                     dir="ltr"
                     value={String(draft.site.maxCapacity)}
                     onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maxCapacity: Math.max(0, Number(v) || 0) } }))}
                   />
-                  <FieldInput
-                    label={isAr ? 'شارة الحالة أعلى الكارت (عربي)' : 'Status Badge (AR)'}
-                    value={draft.site.statusBadgeAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, statusBadgeAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'شارة الحالة أعلى الكارت (إنجليزي)' : 'Status Badge (EN)'}
-                    dir="ltr"
-                    value={draft.site.statusBadgeEn}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, statusBadgeEn: v } }))}
-                  />
+                  {(copyLangTab === 'ar' || copyLangTab === 'both') && (
+                    <FieldInput
+                      label={isAr ? 'شارة الحالة أعلى الكارت (عربي)' : 'Status Badge (AR)'}
+                      value={draft.site.statusBadgeAr}
+                      onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, statusBadgeAr: v } }))}
+                    />
+                  )}
+                  {(copyLangTab === 'en' || copyLangTab === 'both') && (
+                    <FieldInput
+                      label={isAr ? 'شارة الحالة أعلى الكارت (إنجليزي)' : 'Status Badge (EN)'}
+                      dir="ltr"
+                      value={draft.site.statusBadgeEn}
+                      onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, statusBadgeEn: v } }))}
+                    />
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  <FieldInput
-                    label={isAr ? 'عنوان رسالة إغلاق الحجز (عربي)' : 'Booking Closed Title (AR)'}
-                    value={draft.site.bookingClosedTitleAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedTitleAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'تفاصيل رسالة إغلاق الحجز (عربي)' : 'Booking Closed Message (AR)'}
-                    value={draft.site.bookingClosedMessageAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedMessageAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'عنوان وضع الصيانة (عربي)' : 'Maintenance Title (AR)'}
-                    value={draft.site.maintenanceTitleAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceTitleAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'نص وضع الصيانة (عربي)' : 'Maintenance Message (AR)'}
-                    value={draft.site.maintenanceMessageAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceMessageAr: v } }))}
-                  />
+                  {(copyLangTab === 'ar' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label={isAr ? 'عنوان رسالة قفل الحجز (عربي)' : 'Booking Closed Title (AR)'} value={draft.site.bookingClosedTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedTitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'تفاصيل رسالة قفل الحجز (عربي)' : 'Booking Closed Message (AR)'} value={draft.site.bookingClosedMessageAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedMessageAr: v } }))} />
+                      <FieldInput label={isAr ? 'عنوان وضع الصيانة (عربي)' : 'Maintenance Title (AR)'} value={draft.site.maintenanceTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceTitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'نص وضع الصيانة (عربي)' : 'Maintenance Message (AR)'} value={draft.site.maintenanceMessageAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceMessageAr: v } }))} />
+                    </>
+                  )}
+                  {(copyLangTab === 'en' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label="Booking Closed Title (EN)" dir="ltr" value={draft.site.bookingClosedTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedTitleEn: v } }))} />
+                      <FieldInput label="Booking Closed Message (EN)" dir="ltr" value={draft.site.bookingClosedMessageEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, bookingClosedMessageEn: v } }))} />
+                      <FieldInput label="Maintenance Title (EN)" dir="ltr" value={draft.site.maintenanceTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceTitleEn: v } }))} />
+                      <FieldInput label="Maintenance Message (EN)" dir="ltr" value={draft.site.maintenanceMessageEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, maintenanceMessageEn: v } }))} />
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Hero & Welcome */}
+              {/* 2. Hero & Welcome */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
-                  {isAr ? '2. الواجهة الرئيسية ونص الترحيب' : '2. Hero Headline & Welcome Banner'}
+                  {isAr ? '2. العناوين الرئيسية وكلام الترحيب' : '2. Main Titles & Welcome Text'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FieldInput label={isAr ? 'اسم الكنيسة (عربي)' : 'Church Name (AR)'} value={draft.site.churchNameAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, churchNameAr: v } }))} />
-                  <FieldInput label={isAr ? 'اسم الكنيسة (إنجليزي)' : 'Church Name (EN)'} dir="ltr" value={draft.site.churchNameEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, churchNameEn: v } }))} />
-                  <FieldInput label={isAr ? 'العنوان الرئيسي (عربي)' : 'Hero Title (AR)'} value={draft.site.heroTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroTitleAr: v } }))} />
-                  <FieldInput label={isAr ? 'العنوان الفرعي / الاجتماع (عربي)' : 'Hero Subtitle (AR)'} value={draft.site.heroSubtitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroSubtitleAr: v } }))} />
-                  <FieldInput label={isAr ? 'العنوان الرئيسي (إنجليزي)' : 'Hero Title (EN)'} dir="ltr" value={draft.site.heroTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroTitleEn: v } }))} />
-                  <FieldInput label={isAr ? 'العنوان الفرعي (إنجليزي)' : 'Hero Subtitle (EN)'} dir="ltr" value={draft.site.heroSubtitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroSubtitleEn: v } }))} />
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                  <FieldInput label={isAr ? 'بداية نص الترحيب (عربي)' : 'Welcome Lead (AR)'} value={draft.site.welcomeTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeTitleAr: v } }))} />
-                  <FieldInput label={isAr ? 'الكلمة المظللة بالأصفر (عربي)' : 'Highlighted Word (AR)'} value={draft.site.welcomeHighlightAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeHighlightAr: v } }))} />
-                  <FieldInput label={isAr ? 'وصف الترحيب (عربي)' : 'Welcome Desc (AR)'} value={draft.site.welcomeDescAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeDescAr: v } }))} />
+                  {(copyLangTab === 'ar' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label={isAr ? 'اسم الكنيسة (عربي)' : 'Church Name (AR)'} value={draft.site.churchNameAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, churchNameAr: v } }))} />
+                      <FieldInput label={isAr ? 'العنوان الرئيسي (عربي)' : 'Hero Title (AR)'} value={draft.site.heroTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroTitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'العنوان الفرعي (عربي)' : 'Hero Subtitle (AR)'} value={draft.site.heroSubtitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroSubtitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'بداية نص الترحيب (عربي)' : 'Welcome Lead (AR)'} value={draft.site.welcomeTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeTitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'الكلمة المظللة بالأصفر (عربي)' : 'Highlighted Word (AR)'} value={draft.site.welcomeHighlightAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeHighlightAr: v } }))} />
+                      <FieldInput label={isAr ? 'وصف الترحيب (عربي)' : 'Welcome Desc (AR)'} value={draft.site.welcomeDescAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeDescAr: v } }))} />
+                    </>
+                  )}
+                  {(copyLangTab === 'en' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label="Church Name (EN)" dir="ltr" value={draft.site.churchNameEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, churchNameEn: v } }))} />
+                      <FieldInput label="Hero Title (EN)" dir="ltr" value={draft.site.heroTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroTitleEn: v } }))} />
+                      <FieldInput label="Hero Subtitle (EN)" dir="ltr" value={draft.site.heroSubtitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, heroSubtitleEn: v } }))} />
+                      <FieldInput label="Welcome Lead (EN)" dir="ltr" value={draft.site.welcomeTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeTitleEn: v } }))} />
+                      <FieldInput label="Highlighted Word (EN)" dir="ltr" value={draft.site.welcomeHighlightEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeHighlightEn: v } }))} />
+                      <FieldInput label="Welcome Desc (EN)" dir="ltr" value={draft.site.welcomeDescEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, welcomeDescEn: v } }))} />
+                    </>
+                  )}
                 </div>
               </div>
 
-              {/* Date, Time, Venue & Countdown */}
+              {/* 3. Date, Time, Venue & Countdown */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
                   {isAr ? '3. الموعد والمكان والعد التنازلي' : '3. Event Schedule, Venue & Countdown'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <FieldInput label={isAr ? 'تاريخ الحفلة (عربي)' : 'Date (AR)'} value={draft.site.eventDateAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventDateAr: v } }))} />
                   <FieldInput label={isAr ? 'التاريخ بالأرقام' : 'Numeric Date'} dir="ltr" value={draft.site.eventDateNumeric} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventDateNumeric: v } }))} />
-                  <FieldInput label={isAr ? 'تاريخ الحفلة (إنجليزي)' : 'Date (EN)'} dir="ltr" value={draft.site.eventDateEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventDateEn: v } }))} />
-                  <FieldInput label={isAr ? 'وقت البداية (عربي)' : 'Start Time (AR)'} value={draft.site.eventTimeAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventTimeAr: v } }))} />
-                  <FieldInput label={isAr ? 'وقت فتح الأبواب (عربي)' : 'Doors Open (AR)'} value={draft.site.doorsTimeAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, doorsTimeAr: v } }))} />
-                  <FieldInput label={isAr ? 'رسوم الدخول (عربي)' : 'Admission Text (AR)'} value={draft.site.admissionValueAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, admissionValueAr: v } }))} />
-                  <FieldInput label={isAr ? 'المكان المختصر (عربي)' : 'Venue Short (AR)'} value={draft.site.venueShortAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueShortAr: v } }))} />
-                  <FieldInput label={isAr ? 'المكان بالتفصيل (عربي)' : 'Venue Full (AR)'} value={draft.site.venueFullAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueFullAr: v } }))} />
-                  <FieldInput label={isAr ? 'موعد العد التنازلي (ISO Date)' : 'Countdown Target ISO'} dir="ltr" value={draft.site.countdownTargetIso} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, countdownTargetIso: v } }))} />
+                  <div>
+                    <label className="block text-xs font-black text-[#111113]/80 mb-1.5">
+                      {isAr ? 'اختيار موعد العد التنازلي من النتيجة' : 'Pick Countdown Date/Time'}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      dir="ltr"
+                      value={isoToDatetimeLocal(draft.site.countdownTargetIso)}
+                      onChange={(e) => {
+                        if (!e.target.value) return;
+                        const iso = new Date(e.target.value).toISOString();
+                        updateDraft((c) => ({ ...c, site: { ...c.site, countdownTargetIso: iso } }));
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/30 focus:border-[#111113] focus:bg-white focus:outline-none text-xs font-mono font-bold text-[#111113]"
+                    />
+                  </div>
+                  <FieldInput label={isAr ? 'كود الموعد (ISO Date)' : 'Countdown ISO'} dir="ltr" value={draft.site.countdownTargetIso} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, countdownTargetIso: v } }))} />
+
+                  {(copyLangTab === 'ar' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label={isAr ? 'تاريخ الحفلة (عربي)' : 'Date (AR)'} value={draft.site.eventDateAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventDateAr: v } }))} />
+                      <FieldInput label={isAr ? 'وقت البداية (عربي)' : 'Start Time (AR)'} value={draft.site.eventTimeAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventTimeAr: v } }))} />
+                      <FieldInput label={isAr ? 'وقت فتح الأبواب (عربي)' : 'Doors Open (AR)'} value={draft.site.doorsTimeAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, doorsTimeAr: v } }))} />
+                      <FieldInput label={isAr ? 'رسوم الدخول (عربي)' : 'Admission (AR)'} value={draft.site.admissionValueAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, admissionValueAr: v } }))} />
+                      <FieldInput label={isAr ? 'المكان المختصر (عربي)' : 'Venue Short (AR)'} value={draft.site.venueShortAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueShortAr: v } }))} />
+                      <FieldInput label={isAr ? 'المكان بالتفصيل (عربي)' : 'Venue Full (AR)'} value={draft.site.venueFullAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueFullAr: v } }))} />
+                      <FieldInput label={isAr ? 'عنوان العد التنازلي (عربي)' : 'Countdown Label (AR)'} value={draft.site.countdownLabelAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, countdownLabelAr: v } }))} />
+                    </>
+                  )}
+                  {(copyLangTab === 'en' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label="Date (EN)" dir="ltr" value={draft.site.eventDateEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventDateEn: v } }))} />
+                      <FieldInput label="Start Time (EN)" dir="ltr" value={draft.site.eventTimeEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, eventTimeEn: v } }))} />
+                      <FieldInput label="Doors Open (EN)" dir="ltr" value={draft.site.doorsTimeEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, doorsTimeEn: v } }))} />
+                      <FieldInput label="Admission (EN)" dir="ltr" value={draft.site.admissionValueEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, admissionValueEn: v } }))} />
+                      <FieldInput label="Venue Short (EN)" dir="ltr" value={draft.site.venueShortEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueShortEn: v } }))} />
+                      <FieldInput label="Venue Full (EN)" dir="ltr" value={draft.site.venueFullEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, venueFullEn: v } }))} />
+                      <FieldInput label="Countdown Label (EN)" dir="ltr" value={draft.site.countdownLabelEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, countdownLabelEn: v } }))} />
+                    </>
+                  )}
                 </div>
 
                 <div className="pt-2 flex flex-wrap items-center gap-4">
@@ -1341,17 +1766,30 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
               </div>
 
-              {/* Attention Notice & Footer */}
+              {/* 4. Attention Notice & Footer */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
-                  {isAr ? '4. شريط التنبيه والفوتر' : '4. Attention Notice & Footer'}
+                  {isAr ? '4. التنبيه المهم وآخر الصفحة' : '4. Notice Banner & Footer'}
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <FieldInput label={isAr ? 'وسم التنبيه (عربي)' : 'Notice Tag (AR)'} value={draft.site.attentionTagAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTagAr: v } }))} />
-                  <FieldInput label={isAr ? 'عنوان التنبيه (عربي)' : 'Notice Title (AR)'} value={draft.site.attentionTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTitleAr: v } }))} />
-                  <FieldInput label={isAr ? 'وصف التنبيه (عربي)' : 'Notice Desc (AR)'} value={draft.site.attentionDescAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionDescAr: v } }))} />
-                  <FieldInput label={isAr ? 'نص الحقوق في الفوتر (عربي)' : 'Footer Copyright (AR)'} value={draft.site.copyrightTextAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, copyrightTextAr: v } }))} />
-                  <FieldInput label={isAr ? 'اسم المطور في الفوتر (عربي)' : 'Developer Credit (AR)'} value={draft.site.developerCreditNameAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, developerCreditNameAr: v } }))} />
+                  {(copyLangTab === 'ar' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label={isAr ? 'وسم التنبيه (عربي)' : 'Notice Tag (AR)'} value={draft.site.attentionTagAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTagAr: v } }))} />
+                      <FieldInput label={isAr ? 'عنوان التنبيه (عربي)' : 'Notice Title (AR)'} value={draft.site.attentionTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTitleAr: v } }))} />
+                      <FieldInput label={isAr ? 'وصف التنبيه (عربي)' : 'Notice Desc (AR)'} value={draft.site.attentionDescAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionDescAr: v } }))} />
+                      <FieldInput label={isAr ? 'نص الحقوق في الفوتر (عربي)' : 'Footer Copyright (AR)'} value={draft.site.copyrightTextAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, copyrightTextAr: v } }))} />
+                      <FieldInput label={isAr ? 'اسم المطور في الفوتر (عربي)' : 'Developer Credit (AR)'} value={draft.site.developerCreditNameAr} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, developerCreditNameAr: v } }))} />
+                    </>
+                  )}
+                  {(copyLangTab === 'en' || copyLangTab === 'both') && (
+                    <>
+                      <FieldInput label="Notice Tag (EN)" dir="ltr" value={draft.site.attentionTagEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTagEn: v } }))} />
+                      <FieldInput label="Notice Title (EN)" dir="ltr" value={draft.site.attentionTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionTitleEn: v } }))} />
+                      <FieldInput label="Notice Desc (EN)" dir="ltr" value={draft.site.attentionDescEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, attentionDescEn: v } }))} />
+                      <FieldInput label="Footer Copyright (EN)" dir="ltr" value={draft.site.copyrightTextEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, copyrightTextEn: v } }))} />
+                      <FieldInput label="Developer Credit (EN)" dir="ltr" value={draft.site.developerCreditNameEn} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, developerCreditNameEn: v } }))} />
+                    </>
+                  )}
                   <FieldInput label={isAr ? 'رابط حساب المطور' : 'Developer Credit URL'} dir="ltr" value={draft.site.developerCreditUrl} onChange={(v) => updateDraft((c) => ({ ...c, site: { ...c.site, developerCreditUrl: v } }))} />
                 </div>
               </div>
@@ -1364,10 +1802,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                    {isAr ? 'إدارة البرنامج والمناطق واستمارة الحجز' : 'Program, Areas & Registration Form'}
+                    {isAr ? 'الفقرات والمناطق واستمارة الحجز' : 'Program, Areas & Form'}
                   </h2>
                   <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                    {isAr ? 'تحكم في فقرات الحفل، المناطق المتاحة في الحجز، والحقول المطلوبة' : 'Manage event segments, areas list, and form rules'}
+                    {isAr ? 'عدّل فقرات اليوم والمناطق والخانات اللي بتظهر للناس وقت الحجز' : 'Edit event segments, areas, and form fields'}
                   </p>
                 </div>
                 <button
@@ -1381,10 +1819,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </button>
               </div>
 
-              {/* Form Fields Toggle Controls */}
+              {/* Form Fields Controls */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
-                  {isAr ? 'حقول استمارة الحجز وصلاحيات التعديل' : 'Form Fields & User Permissions'}
+                  {isAr ? 'خانات استمارة الحجز وصلاحيات المسجل' : 'Form Fields & User Permissions'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <SwitchTile
@@ -1423,6 +1861,12 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     checked={draft.form.allowUserEditBooking}
                     onChange={(v) => updateDraft((c) => ({ ...c, form: { ...c.form, allowUserEditBooking: v } }))}
                   />
+                  <SwitchTile
+                    title={isAr ? 'السماح بإلغاء الحجز' : 'Allow User Cancel'}
+                    desc={isAr ? 'يقدر يلغي تذكرته بنفسه' : 'Allow self cancellation'}
+                    checked={draft.form.allowUserCancelBooking}
+                    onChange={(v) => updateDraft((c) => ({ ...c, form: { ...c.form, allowUserCancelBooking: v } }))}
+                  />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
@@ -1441,6 +1885,28 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     onChange={(v) => updateDraft((c) => ({ ...c, form: { ...c.form, maxAge: Math.min(99, Number(v) || 99) } }))}
                   />
                 </div>
+
+                {/* Live Form Active Fields Map */}
+                <div className="p-3.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/20 space-y-2">
+                  <p className="text-[11px] font-black text-[#111113]/65">
+                    {isAr ? 'الترتيب الحالي للخانات اللي بتظهر في الاستمارة:' : 'Visible Form Fields:'}
+                  </p>
+                  <p className="text-xs font-black text-[#111113] leading-relaxed">
+                    {[
+                      isAr ? 'الاسم بالكامل' : 'Full Name',
+                      isAr ? 'رقم الموبايل' : 'Phone',
+                      draft.form.showSecondaryPhone ? (isAr ? 'موبايل إضافي' : 'Secondary Phone') : null,
+                      isAr ? 'النوع' : 'Gender',
+                      draft.form.showDeaconQuestion ? (isAr ? 'هل شماس؟' : 'Deacon?') : null,
+                      isAr ? 'المنطقة' : 'Area',
+                      draft.form.showAgeField ? (isAr ? `السن (${draft.form.minAge}-${draft.form.maxAge})` : 'Age') : null,
+                      draft.form.showAddressField ? (isAr ? 'العنوان بالتفصيل' : 'Address') : null,
+                      draft.form.showStatusTypeField ? (isAr ? 'طالب / خريج' : 'Student/Grad') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
               </div>
 
               {/* Areas Dynamic Manager */}
@@ -1448,7 +1914,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 <div className="flex items-center justify-between gap-2 border-b-2 border-[#111113]/10 pb-2.5">
                   <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-[#CA8A04]" />
-                    <span>{isAr ? 'المناطق السكنية في الاستمارة' : 'Neighborhood Areas'}</span>
+                    <span>{isAr ? 'المناطق اللي في الاستمارة' : 'Areas List'}</span>
                   </h3>
                   <button
                     type="button"
@@ -1468,6 +1934,41 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{isAr ? 'إضافة منطقة' : 'Add Area'}</span>
+                  </button>
+                </div>
+
+                {/* Quick Bulk Add Areas */}
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={bulkAreasInput}
+                    onChange={(e) => setBulkAreasInput(e.target.value)}
+                    placeholder={isAr ? 'إضافة سريعة لكذا منطقة مفصولين بفاصلة (مثال: التعاون، الطالبية، الهرم)...' : 'Quick add comma-separated areas...'}
+                    className="flex-1 px-3 py-2 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:bg-white focus:outline-none text-xs font-bold text-[#111113]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parts = bulkAreasInput
+                        .split(/[,،\n]+/)
+                        .map((s) => s.trim())
+                        .filter(Boolean);
+                      if (parts.length === 0) return;
+                      updateDraft((c) => ({
+                        ...c,
+                        form: {
+                          ...c.form,
+                          areas: [
+                            ...c.form.areas,
+                            ...parts.map((p) => ({ value: p, labelAr: p, labelEn: p })),
+                          ],
+                        },
+                      }));
+                      setBulkAreasInput('');
+                    }}
+                    className="btn-brutal px-4 py-2 rounded-xl bg-[#EFECE6] hover:bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer whitespace-nowrap"
+                  >
+                    {isAr ? 'إضافة الكل' : 'Add All'}
                   </button>
                 </div>
 
@@ -1559,7 +2060,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2 border-b-2 border-[#111113]/10 pb-2.5">
                   <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                    {isAr ? 'فقرات برنامج الحفلة (Program Banner)' : 'Event Program Segments'}
+                    {isAr ? 'فقرات اليوم' : 'Event Program'}
                   </h3>
                   <button
                     type="button"
@@ -1615,7 +2116,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         <span className="font-mono text-xs font-black text-[#111113] bg-[#FACC15] border border-[#111113] px-2.5 py-0.5 rounded-lg">
                           #{seg.number}
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-1.5">
                           <select
                             value={seg.visualType}
                             onChange={(e) => {
@@ -1632,6 +2133,46 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                             <option value="sketch">{isAr ? 'تصميم سكتش وألعاب' : 'Sketch & Games'}</option>
                             <option value="spiritual">{isAr ? 'تصميم كلمة روحية' : 'Spiritual Visual'}</option>
                           </select>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              updateDraft((c) => {
+                                const next = [...c.program.segments];
+                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                return {
+                                  ...c,
+                                  program: {
+                                    ...c.program,
+                                    segments: next.map((s, i) => ({ ...s, number: String(i + 1).padStart(2, '0') })),
+                                  },
+                                };
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-white border-2 border-[#111113] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === draft.program.segments.length - 1}
+                            onClick={() =>
+                              updateDraft((c) => {
+                                const next = [...c.program.segments];
+                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                return {
+                                  ...c,
+                                  program: {
+                                    ...c.program,
+                                    segments: next.map((s, i) => ({ ...s, number: String(i + 1).padStart(2, '0') })),
+                                  },
+                                };
+                              })
+                            }
+                            className="p-1.5 rounded-lg bg-white border-2 border-[#111113] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             disabled={draft.program.segments.length <= 1}
@@ -1654,51 +2195,12 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <FieldInput
-                          label={isAr ? 'اسم الفقرة (عربي)' : 'Title (AR)'}
-                          value={seg.titleAr}
-                          onChange={(v) =>
-                            updateDraft((c) => {
-                              const next = [...c.program.segments];
-                              next[idx] = { ...next[idx], titleAr: v };
-                              return { ...c, program: { ...c.program, segments: next } };
-                            })
-                          }
-                        />
-                        <FieldInput
-                          label={isAr ? 'اسم الفقرة (إنجليزي)' : 'Title (EN)'}
-                          dir="ltr"
-                          value={seg.titleEn}
-                          onChange={(v) =>
-                            updateDraft((c) => {
-                              const next = [...c.program.segments];
-                              next[idx] = { ...next[idx], titleEn: v };
-                              return { ...c, program: { ...c.program, segments: next } };
-                            })
-                          }
-                        />
-                        <FieldInput
-                          label={isAr ? 'التفصيلة أسفل الرسمة (عربي)' : 'Caption (AR)'}
-                          value={seg.kickerAr}
-                          onChange={(v) =>
-                            updateDraft((c) => {
-                              const next = [...c.program.segments];
-                              next[idx] = { ...next[idx], kickerAr: v };
-                              return { ...c, program: { ...c.program, segments: next } };
-                            })
-                          }
-                        />
-                        <FieldInput
-                          label={isAr ? 'الوصف (عربي)' : 'Description (AR)'}
-                          value={seg.descAr}
-                          onChange={(v) =>
-                            updateDraft((c) => {
-                              const next = [...c.program.segments];
-                              next[idx] = { ...next[idx], descAr: v };
-                              return { ...c, program: { ...c.program, segments: next } };
-                            })
-                          }
-                        />
+                        <FieldInput label={isAr ? 'اسم الفقرة (عربي)' : 'Title (AR)'} value={seg.titleAr} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], titleAr: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
+                        <FieldInput label={isAr ? 'اسم الفقرة (إنجليزي)' : 'Title (EN)'} dir="ltr" value={seg.titleEn} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], titleEn: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
+                        <FieldInput label={isAr ? 'التفصيلة أسفل الرسمة (عربي)' : 'Caption (AR)'} value={seg.kickerAr} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], kickerAr: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
+                        <FieldInput label={isAr ? 'التفصيلة أسفل الرسمة (إنجليزي)' : 'Caption (EN)'} dir="ltr" value={seg.kickerEn} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], kickerEn: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
+                        <FieldInput label={isAr ? 'الوصف (عربي)' : 'Description (AR)'} value={seg.descAr} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], descAr: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
+                        <FieldInput label={isAr ? 'الوصف (إنجليزي)' : 'Description (EN)'} dir="ltr" value={seg.descEn} onChange={(v) => updateDraft((c) => { const next = [...c.program.segments]; next[idx] = { ...next[idx], descEn: v }; return { ...c, program: { ...c.program, segments: next } }; })} />
                       </div>
                     </div>
                   ))}
@@ -1713,10 +2215,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                    {isAr ? 'التحكم في لوحة الإدارة والماسح وكلمات المرور' : 'Admin, Scanner & Security Control'}
+                    {isAr ? 'الإدارة والماسح وكلمات المرور' : 'Admin, Scanner & Passwords'}
                   </h2>
                   <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                    {isAr ? 'تغيير باسوردات الدخول وتحديد صلاحيات المشرفين وإعدادات يوم الحفلة والماسح' : 'Configure passwords, admin permissions, event day banner, and QR scanner options'}
+                    {isAr ? 'غيّر باسوردات الدخول وحدد صلاحيات المشرفين وإعدادات الماسح' : 'Change passwords, admin permissions, and scanner options'}
                   </p>
                 </div>
                 <button
@@ -1732,39 +2234,91 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
 
               {/* Passwords */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
-                <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2 border-b-2 border-[#111113]/10 pb-2.5">
-                  <KeyRound className="w-4 h-4 text-[#CA8A04]" />
-                  <span>{isAr ? 'كلمات المرور (Passwords)' : 'Portal Access Passwords'}</span>
-                </h3>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#111113]/10 pb-2.5">
+                  <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
+                    <KeyRound className="w-4 h-4 text-[#CA8A04]" />
+                    <span>{isAr ? 'باسوردات الدخول' : 'Access Passwords'}</span>
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.removeItem('tazkarti_admin_auth');
+                      sessionStorage.removeItem('tazkarti_admin_auth');
+                      localStorage.removeItem('tazkarti_scanner_auth');
+                      sessionStorage.removeItem('tazkarti_scanner_auth');
+                      showBanner('warning', isAr ? 'اتقفلت جلسات الإدارة والماسح على الجهاز ده' : 'Cleared Admin & Scanner sessions');
+                    }}
+                    className="px-3 py-1 rounded-xl bg-[#EFECE6] hover:bg-red-100 border-2 border-[#111113] text-[11px] font-black cursor-pointer"
+                  >
+                    {isAr ? 'تسجيل خروج من الإدارة والماسح' : 'Clear Admin/Scanner Session'}
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <PasswordInput
-                    label={isAr ? 'كلمة مرور المبرمج (/dev)' : 'Developer Password (/dev)'}
-                    value={draft.security.devPassword}
-                    show={showPasswords.dev}
-                    onToggle={() => setShowPasswords((p) => ({ ...p, dev: !p.dev }))}
-                    onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, devPassword: v } }))}
-                  />
-                  <PasswordInput
-                    label={isAr ? 'كلمة مرور لوحة التحكم (/admin)' : 'Admin Password (/admin)'}
-                    value={draft.security.adminPassword}
-                    show={showPasswords.admin}
-                    onToggle={() => setShowPasswords((p) => ({ ...p, admin: !p.admin }))}
-                    onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, adminPassword: v } }))}
-                  />
-                  <PasswordInput
-                    label={isAr ? 'كلمة مرور الماسح (/scanner)' : 'Scanner Password (/scanner)'}
-                    value={draft.scannerControl ? draft.security.scannerPassword : ''}
-                    show={showPasswords.scanner}
-                    onToggle={() => setShowPasswords((p) => ({ ...p, scanner: !p.scanner }))}
-                    onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, scannerPassword: v } }))}
-                  />
+                  <div className="space-y-1.5">
+                    <PasswordInput
+                      label={isAr ? 'باسورد المطور (/dev)' : 'Developer Password (/dev)'}
+                      value={draft.security.devPassword}
+                      show={showPasswords.dev}
+                      onToggle={() => setShowPasswords((p) => ({ ...p, dev: !p.dev }))}
+                      onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, devPassword: v } }))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pin = String(Math.floor(100000 + Math.random() * 900000));
+                        updateDraft((c) => ({ ...c, security: { ...c.security, devPassword: pin } }));
+                      }}
+                      className="text-[11px] font-black text-[#CA8A04] hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'توليد رقم عشوائي' : 'Generate random PIN'}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <PasswordInput
+                      label={isAr ? 'باسورد لوحة الإدارة (/admin)' : 'Admin Password (/admin)'}
+                      value={draft.security.adminPassword}
+                      show={showPasswords.admin}
+                      onToggle={() => setShowPasswords((p) => ({ ...p, admin: !p.admin }))}
+                      onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, adminPassword: v } }))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pin = String(Math.floor(100000 + Math.random() * 900000));
+                        updateDraft((c) => ({ ...c, security: { ...c.security, adminPassword: pin } }));
+                      }}
+                      className="text-[11px] font-black text-[#CA8A04] hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'توليد رقم عشوائي' : 'Generate random PIN'}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    <PasswordInput
+                      label={isAr ? 'باسورد الماسح (/scanner)' : 'Scanner Password (/scanner)'}
+                      value={draft.security.scannerPassword}
+                      show={showPasswords.scanner}
+                      onToggle={() => setShowPasswords((p) => ({ ...p, scanner: !p.scanner }))}
+                      onChange={(v) => updateDraft((c) => ({ ...c, security: { ...c.security, scannerPassword: v } }))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pin = String(Math.floor(100000 + Math.random() * 900000));
+                        updateDraft((c) => ({ ...c, security: { ...c.security, scannerPassword: pin } }));
+                      }}
+                      className="text-[11px] font-black text-[#CA8A04] hover:underline cursor-pointer"
+                    >
+                      {isAr ? 'توليد رقم عشوائي' : 'Generate random PIN'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
               {/* Admin Panel Settings */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] border-b-2 border-[#111113]/10 pb-2.5">
-                  {isAr ? 'إعدادات وصلاحيات لوحة التحكم (/admin)' : 'Admin Dashboard Settings'}
+                  {isAr ? 'إعدادات وصلاحيات لوحة الإدارة (/admin)' : 'Admin Panel Settings'}
                 </h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1801,31 +2355,12 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  <FieldInput
-                    label={isAr ? 'عنوان لوحة التحكم (عربي)' : 'Admin Header Title (AR)'}
-                    value={draft.adminControl.panelTitleAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, panelTitleAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'النص الفرعي بالهيدر (عربي)' : 'Admin Subtitle (AR)'}
-                    value={draft.adminControl.panelSubtitleAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, panelSubtitleAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'عنوان بانر يوم الحفلة (عربي)' : 'Event Day Headline (AR)'}
-                    value={draft.adminControl.eventDayHeadlineAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, eventDayHeadlineAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'وصف بانر يوم الحفلة (عربي)' : 'Event Day Subtext (AR)'}
-                    value={draft.adminControl.eventDaySubtextAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, eventDaySubtextAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'رسالة إيقاف لوحة التحكم عند الإغلاق' : 'Disabled Message (AR)'}
-                    value={draft.adminControl.disabledMessageAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, disabledMessageAr: v } }))}
-                  />
+                  <FieldInput label={isAr ? 'عنوان لوحة الإدارة (عربي)' : 'Admin Header Title (AR)'} value={draft.adminControl.panelTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, panelTitleAr: v } }))} />
+                  <FieldInput label={isAr ? 'النص الفرعي بالهيدر (عربي)' : 'Admin Subtitle (AR)'} value={draft.adminControl.panelSubtitleAr} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, panelSubtitleAr: v } }))} />
+                  <FieldInput label={isAr ? 'عنوان بانر يوم الحفلة (عربي)' : 'Event Day Headline (AR)'} value={draft.adminControl.eventDayHeadlineAr} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, eventDayHeadlineAr: v } }))} />
+                  <FieldInput label={isAr ? 'وصف بانر يوم الحفلة (عربي)' : 'Event Day Subtext (AR)'} value={draft.adminControl.eventDaySubtextAr} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, eventDaySubtextAr: v } }))} />
+                  <FieldInput label={isAr ? 'رسالة إيقاف لوحة الإدارة عند القفل' : 'Disabled Message (AR)'} value={draft.adminControl.disabledMessageAr} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, disabledMessageAr: v } }))} />
+                  <FieldInput label="Admin Header Title (EN)" dir="ltr" value={draft.adminControl.panelTitleEn} onChange={(v) => updateDraft((c) => ({ ...c, adminControl: { ...c.adminControl, panelTitleEn: v } }))} />
                 </div>
               </div>
 
@@ -1833,7 +2368,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2 border-b-2 border-[#111113]/10 pb-2.5">
                   <QrCode className="w-4 h-4 text-emerald-700" />
-                  <span>{isAr ? 'إعدادات صفحة الماسح المستقل (/scanner)' : 'QR Scanner Page Settings'}</span>
+                  <span>{isAr ? 'إعدادات صفحة الماسح (/scanner)' : 'QR Scanner Settings'}</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <SwitchTile
@@ -1857,16 +2392,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                  <FieldInput
-                    label={isAr ? 'عنوان صفحة الماسح (عربي)' : 'Scanner Title (AR)'}
-                    value={draft.scannerControl.scannerTitleAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, scannerControl: { ...c.scannerControl, scannerTitleAr: v } }))}
-                  />
-                  <FieldInput
-                    label={isAr ? 'رسالة إيقاف الماسح عند الإغلاق' : 'Scanner Disabled Message'}
-                    value={draft.scannerControl.disabledMessageAr}
-                    onChange={(v) => updateDraft((c) => ({ ...c, scannerControl: { ...c.scannerControl, disabledMessageAr: v } }))}
-                  />
+                  <FieldInput label={isAr ? 'عنوان صفحة الماسح (عربي)' : 'Scanner Title (AR)'} value={draft.scannerControl.scannerTitleAr} onChange={(v) => updateDraft((c) => ({ ...c, scannerControl: { ...c.scannerControl, scannerTitleAr: v } }))} />
+                  <FieldInput label={isAr ? 'رسالة إيقاف الماسح عند القفل' : 'Scanner Disabled Message'} value={draft.scannerControl.disabledMessageAr} onChange={(v) => updateDraft((c) => ({ ...c, scannerControl: { ...c.scannerControl, disabledMessageAr: v } }))} />
                 </div>
               </div>
             </div>
@@ -1878,10 +2405,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                    {isAr ? 'الإدارة الشاملة للحجوزات والعمليات الجماعية' : 'Master Bookings & Bulk Operations'}
+                    {isAr ? 'كل الحجوزات' : 'All Bookings'}
                   </h2>
                   <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                    {isAr ? 'إضافة يدوية بكود مخصص، تعديل شامل، تصدير Excel/JSON، واستيراد ونسخ احتياطي' : 'Manual create, full override edit, CSV/JSON export & restore, bulk reset'}
+                    {isAr ? 'ضيف حجز يدوي، حدد أكتر من شخص مرة واحدة، أو افتح تذكرة أي حد' : 'Add manually, batch-edit selections, or view attendee passes'}
                   </p>
                 </div>
 
@@ -1892,7 +2419,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     className="btn-brutal px-3.5 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>{isAr ? 'إضافة حجز يدوي' : 'Add Booking'}</span>
+                    <span>{isAr ? 'حجز جديد' : 'Add Booking'}</span>
                   </button>
                   <button
                     type="button"
@@ -1900,7 +2427,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     className="btn-brutal px-3.5 py-2 rounded-xl bg-white border-2 border-[#111113] shadow-brutal-sm hover:bg-[#EFECE6] text-[#111113] font-black text-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>{isAr ? 'تصدير Excel CSV' : 'Export CSV'}</span>
+                    <span>{isAr ? 'تنزيل Excel (CSV)' : 'Export CSV'}</span>
                   </button>
                   <button
                     type="button"
@@ -1928,43 +2455,148 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
               </div>
 
-              {/* Search & Segmented Filters */}
-              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-3 sm:p-4 flex flex-col md:flex-row items-stretch md:items-center gap-3">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={bookingSearch}
-                    onChange={(e) => setBookingSearch(e.target.value)}
-                    placeholder={isAr ? 'ابحث بالكود (4 أرقام)، الاسم، الموبايل، أو المنطقة...' : 'Search by code, name, phone, area...'}
-                    className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:bg-white focus:outline-none text-xs sm:text-sm font-bold text-[#111113]"
-                  />
+              {/* Search, Filters & Sorting */}
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-3.5 space-y-3">
+                <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-[#111113]/50 absolute top-1/2 -translate-y-1/2 start-3.5 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={bookingSearch}
+                      onChange={(e) => setBookingSearch(e.target.value)}
+                      placeholder={isAr ? 'ابحث بالكود (4 أرقام)، الاسم، الموبايل، أو المنطقة...' : 'Search by code, name, phone, area...'}
+                      className="w-full ps-10 pe-4 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113]/25 focus:border-[#111113] focus:bg-white focus:outline-none text-xs sm:text-sm font-bold text-[#111113]"
+                    />
+                  </div>
+
+                  <select
+                    value={genderFilter}
+                    onChange={(e) => setGenderFilter(e.target.value as 'all' | 'male' | 'female' | 'deacon')}
+                    className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] text-xs font-black text-[#111113]"
+                  >
+                    <option value="all">{isAr ? 'كل الأنواع' : 'All Genders'}</option>
+                    <option value="male">{isAr ? 'أولاد' : 'Males'}</option>
+                    <option value="female">{isAr ? 'بنات' : 'Females'}</option>
+                    <option value="deacon">{isAr ? 'شمامسة' : 'Deacons'}</option>
+                  </select>
+
+                  <select
+                    value={areaFilter}
+                    onChange={(e) => setAreaFilter(e.target.value)}
+                    className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] text-xs font-black text-[#111113]"
+                  >
+                    <option value="all">{isAr ? 'كل المناطق' : 'All Areas'}</option>
+                    {masterAreaList.map((a) => (
+                      <option key={a} value={a}>{a}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as 'newest' | 'oldest' | 'code' | 'name' | 'age')}
+                    className="px-3 py-2.5 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] text-xs font-black text-[#111113]"
+                  >
+                    <option value="newest">{isAr ? 'الأحدث الأول' : 'Newest'}</option>
+                    <option value="oldest">{isAr ? 'الأقدم الأول' : 'Oldest'}</option>
+                    <option value="code">{isAr ? 'ترتيب بالكود' : 'By Code'}</option>
+                    <option value="name">{isAr ? 'ترتيب بالاسم' : 'By Name'}</option>
+                    <option value="age">{isAr ? 'ترتيب بالسن' : 'By Age'}</option>
+                  </select>
                 </div>
-                <div className="flex items-center gap-1.5 p-1 bg-[#EFECE6] border-2 border-[#111113] rounded-xl overflow-x-auto">
-                  {(
-                    [
-                      ['all', isAr ? 'الكل' : 'All'],
-                      ['confirmed', isAr ? 'مؤكد' : 'Confirmed'],
-                      ['checked-in', isAr ? 'حضر' : 'Checked In'],
-                      ['pending', isAr ? 'لم يحضر' : 'Pending'],
-                      ['cancelled', isAr ? 'ملغي' : 'Cancelled'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setBookingFilter(key)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap cursor-pointer transition-all ${
-                        bookingFilter === key
-                          ? 'bg-[#FACC15] text-[#111113] border border-[#111113] shadow-brutal-sm'
-                          : 'text-[#111113]/70 hover:text-[#111113]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 p-1 bg-[#EFECE6] border-2 border-[#111113] rounded-xl overflow-x-auto">
+                    {(
+                      [
+                        ['all', isAr ? 'الكل' : 'All'],
+                        ['confirmed', isAr ? 'مؤكد' : 'Confirmed'],
+                        ['checked-in', isAr ? 'حضر' : 'Checked In'],
+                        ['pending', isAr ? 'لم يحضر' : 'Pending'],
+                        ['cancelled', isAr ? 'ملغي' : 'Cancelled'],
+                        ['duplicates', isAr ? `مكرر (${duplicatePhones.size})` : `Duplicates (${duplicatePhones.size})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setBookingFilter(key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap cursor-pointer transition-all ${
+                          bookingFilter === key
+                            ? 'bg-[#FACC15] text-[#111113] border border-[#111113] shadow-brutal-sm'
+                            : 'text-[#111113]/70 hover:text-[#111113]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="text-xs font-mono font-black tabular-nums text-[#111113]/65">
+                    {isAr ? `ظاهر: ${filteredMasterBookings.length}` : `Showing: ${filteredMasterBookings.length}`}
+                  </span>
                 </div>
               </div>
+
+              {/* Selected Rows Batch Action Bar */}
+              {selectedIds.length > 0 && (
+                <div className="bg-[#111113] text-white border-2 border-[#111113] rounded-2xl p-3.5 shadow-brutal flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-black">
+                    <CheckSquare className="w-4 h-4 text-[#FACC15]" />
+                    <span>
+                      {isAr ? `محدد ${selectedIds.length} حجز` : `${selectedIds.length} selected`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedIds([])}
+                      className="text-[11px] text-white/65 hover:text-white underline ms-2 cursor-pointer"
+                    >
+                      {isAr ? 'إلغاء التحديد' : 'Clear'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={selectionBusy}
+                      onClick={() => void handleSelectedBatch('checkin')}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'تحضير الكل' : 'Check In'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectionBusy}
+                      onClick={() => void handleSelectedBatch('uncheck')}
+                      className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'إلغاء الحضور' : 'Uncheck'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectionBusy}
+                      onClick={() => void handleSelectedBatch('confirm')}
+                      className="px-3 py-1.5 rounded-xl bg-[#FACC15] text-[#111113] text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'تأكيد' : 'Confirm'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectionBusy}
+                      onClick={() => void handleSelectedBatch('cancel')}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'إلغاء التذكرة' : 'Cancel'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectionBusy}
+                      onClick={() => void handleSelectedBatch('delete')}
+                      className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAr ? 'حذف المحددين' : 'Delete'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {bookingsError && (
                 <div className="p-3 rounded-xl bg-red-100 border-2 border-[#111113] text-red-900 text-xs font-black">
@@ -1978,55 +2610,81 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <table className="w-full text-start border-collapse">
                     <thead>
                       <tr className="bg-[#111113] text-[#FACC15] text-xs font-black">
-                        <th className="py-3.5 px-4 text-start">{isAr ? 'الكود' : 'Code'}</th>
-                        <th className="py-3.5 px-4 text-start">{isAr ? 'الاسم' : 'Name'}</th>
-                        <th className="py-3.5 px-4 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
-                        <th className="py-3.5 px-4 text-start">{isAr ? 'المنطقة' : 'Area'}</th>
-                        <th className="py-3.5 px-4 text-start">{isAr ? 'الحالة' : 'Status'}</th>
-                        <th className="py-3.5 px-4 text-center">{isAr ? 'الحضور' : 'Check-in'}</th>
-                        <th className="py-3.5 px-4 text-center">{isAr ? 'إدارة' : 'Manage'}</th>
+                        <th className="py-3.5 px-3 text-center w-10">
+                          <input
+                            type="checkbox"
+                            checked={
+                              filteredMasterBookings.length > 0 &&
+                              filteredMasterBookings.every((b) => selectedIds.includes(b.bookingId))
+                            }
+                            onChange={toggleSelectAllFiltered}
+                            className="w-4 h-4 accent-[#FACC15] cursor-pointer"
+                          />
+                        </th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'الكود' : 'Code'}</th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'المنطقة' : 'Area'}</th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                        <th className="py-3.5 px-3 text-center">{isAr ? 'الحضور' : 'Check-in'}</th>
+                        <th className="py-3.5 px-3 text-center">{isAr ? 'إدارة' : 'Manage'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y-2 divide-[#111113]/10 text-xs sm:text-sm">
                       {loadingBookings && bookings.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-[#111113]/65 font-bold">
+                          <td colSpan={8} className="py-10 text-center text-[#111113]/65 font-bold">
                             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
                             <span>{isAr ? 'جاري التحميل...' : 'Loading...'}</span>
                           </td>
                         </tr>
                       ) : filteredMasterBookings.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-10 text-center text-[#111113]/65 font-black">
+                          <td colSpan={8} className="py-10 text-center text-[#111113]/65 font-black">
                             {isAr ? 'لا توجد حجوزات مطابقة' : 'No matching bookings'}
                           </td>
                         </tr>
                       ) : (
                         filteredMasterBookings.map((b) => {
                           const isBusy = busyBookingCode === b.bookingId;
+                          const isDup = duplicatePhones.has(b.attendee.phone.trim());
+                          const checked = selectedIds.includes(b.bookingId);
                           return (
-                            <tr key={b.bookingId} className="hover:bg-[#F8F7F4] transition-colors">
-                              <td className="py-2.5 px-4 font-mono font-black tabular-nums" dir="ltr">
+                            <tr key={b.bookingId} className={`hover:bg-[#F8F7F4] transition-colors ${checked ? 'bg-[#FACC15]/10' : ''}`}>
+                              <td className="py-2.5 px-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleSelectId(b.bookingId)}
+                                  className="w-4 h-4 accent-[#111113] cursor-pointer"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-black tabular-nums" dir="ltr">
                                 <span className="px-2 py-0.5 rounded-lg bg-[#FACC15] text-[#111113] border border-[#111113]">
                                   #{b.bookingId}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 font-black text-[#111113]">
+                              <td className="py-2.5 px-3 font-black text-[#111113]">
                                 <div>{b.attendee.fullName}</div>
                                 <div className="text-[11px] text-[#111113]/60 font-bold">
                                   {b.attendee.gender === 'male' ? (b.attendee.isDeacon ? (isAr ? 'ولد · شماس' : 'Male · Deacon') : isAr ? 'ولد' : 'Male') : isAr ? 'بنت' : 'Female'}{' '}
                                   · {b.attendee.age} · {b.attendee.statusType === 'graduate' ? (isAr ? 'خريج' : 'Grad') : isAr ? 'طالب' : 'Student'}
                                 </div>
                               </td>
-                              <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-bold" dir="ltr">
-                                {b.attendee.phone}
+                              <td className="py-2.5 px-3 font-mono tabular-nums text-xs font-bold" dir="ltr">
+                                <div>{b.attendee.phone}</div>
+                                {isDup && (
+                                  <span className="text-[10px] font-sans font-black text-amber-700">
+                                    {isAr ? 'رقم مكرر' : 'Duplicate'}
+                                  </span>
+                                )}
                               </td>
-                              <td className="py-2.5 px-4 text-xs font-bold text-[#111113]/80">
+                              <td className="py-2.5 px-3 text-xs font-bold text-[#111113]/80">
                                 {b.attendee.area}
                               </td>
-                              <td className="py-2.5 px-4">
+                              <td className="py-2.5 px-3">
                                 <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-black border ${
+                                  className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-black border ${
                                     b.status === 'cancelled'
                                       ? 'bg-red-100 text-red-900 border-red-400'
                                       : 'bg-emerald-100 text-emerald-900 border-emerald-500'
@@ -2035,7 +2693,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                                   {b.status === 'cancelled' ? (isAr ? 'ملغي' : 'Cancelled') : isAr ? 'مؤكد' : 'Confirmed'}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-4 text-center">
+                              <td className="py-2.5 px-3 text-center">
                                 <button
                                   type="button"
                                   disabled={isBusy}
@@ -2054,17 +2712,25 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                                   }`}
                                 >
                                   <UserCheck className="w-3.5 h-3.5" />
-                                  <span>{b.checkedIn ? (isAr ? 'حضر' : 'Checked In') : isAr ? 'تحضير' : 'Check In'}</span>
+                                  <span>{b.checkedIn ? (isAr ? 'حضر' : 'In') : isAr ? 'تحضير' : 'Check In'}</span>
                                 </button>
                               </td>
-                              <td className="py-2.5 px-4 text-center">
-                                <div className="inline-flex items-center gap-1.5">
+                              <td className="py-2.5 px-3 text-center">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedBooking(b)}
+                                    className="p-1.5 rounded-lg bg-[#EFECE6] hover:bg-[#FACC15] text-[#111113] border border-[#111113]/30 cursor-pointer"
+                                    title={isAr ? 'عرض التذكرة والـ QR' : 'View Ticket'}
+                                  >
+                                    <QrCode className="w-3.5 h-3.5" />
+                                  </button>
                                   <button
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => handleOpenMasterEdit(b)}
                                     className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white border border-blue-200 cursor-pointer"
-                                    title={isAr ? 'تعديل شامل' : 'Full Edit'}
+                                    title={isAr ? 'تعديل' : 'Edit'}
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
                                   </button>
@@ -2096,11 +2762,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 </div>
               </div>
 
-              {/* Bulk Operations & Danger Zone */}
+              {/* Bulk Operations */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
                 <h3 className="text-sm sm:text-base font-black text-red-700 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4" />
-                  <span>{isAr ? 'عمليات جماعية وقاعدة البيانات (Danger Zone)' : 'Bulk Operations & Danger Zone'}</span>
+                  <span>{isAr ? 'إجراءات مهمة على الحجوزات' : 'Bulk Actions'}</span>
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <button
@@ -2108,9 +2774,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     onClick={() => setBulkActionModal('reset-checkins')}
                     className="btn-brutal p-3.5 rounded-2xl bg-[#FBE165]/40 hover:bg-[#FACC15]/60 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
-                    <p className="text-xs font-black text-[#111113]">{isAr ? 'تصفير حضور الكل' : 'Reset All Check-ins'}</p>
+                    <p className="text-xs font-black text-[#111113]">{isAr ? 'تصفير الحضور للكل' : 'Reset Check-ins'}</p>
                     <p className="text-[11px] font-semibold text-[#111113]/75">
-                      {isAr ? 'إعادة حالة الحضور لـ "لم يحضر" بعد التجارب' : 'Clear checked-in flag for everyone'}
+                      {isAr ? 'يرجع الكل "لم يحضر" لو خلصت تجارب' : 'Clear all check-in flags'}
                     </p>
                   </button>
 
@@ -2119,9 +2785,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     onClick={() => setBulkActionModal('delete-cancelled')}
                     className="btn-brutal p-3.5 rounded-2xl bg-orange-100 hover:bg-orange-200 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
-                    <p className="text-xs font-black text-orange-950">{isAr ? 'حذف الحجوزات الملغاة فقط' : 'Delete Cancelled Only'}</p>
+                    <p className="text-xs font-black text-orange-950">{isAr ? 'مسح الحجوزات الملغاة' : 'Delete Cancelled'}</p>
                     <p className="text-[11px] font-semibold text-orange-900/80">
-                      {isAr ? 'تنظيف الحجوزات الملغاة نهائياً من القاعدة' : 'Remove cancelled bookings'}
+                      {isAr ? 'يشيل الحجوزات الملغاة من القاعدة' : 'Remove cancelled bookings'}
                     </p>
                   </button>
 
@@ -2133,9 +2799,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     }}
                     className="btn-brutal p-3.5 rounded-2xl bg-red-100 hover:bg-red-200 border-2 border-[#111113] shadow-brutal-sm text-start space-y-1 cursor-pointer"
                   >
-                    <p className="text-xs font-black text-red-950">{isAr ? 'مسح جميع الحجوزات بالكامل' : 'Wipe All Bookings'}</p>
+                    <p className="text-xs font-black text-red-950">{isAr ? 'مسح كل الحجوزات' : 'Delete All Bookings'}</p>
                     <p className="text-[11px] font-semibold text-red-900/80">
-                      {isAr ? 'حذف كل سجل الحجوزات (يتطلب كلمة تأكيد)' : 'Delete entire bookings collection'}
+                      {isAr ? 'يمسح الجدول كله (بيطلب كلمة تأكيد)' : 'Wipe entire bookings table'}
                     </p>
                   </button>
                 </div>
@@ -2143,27 +2809,47 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             </div>
           )}
 
-          {/* ==================== 6. THEMES & VISUALS ==================== */}
+          {/* ==================== 6. EXPORTS & WHATSAPP STUDIO ==================== */}
+          {activeSection === 'exports-tools' && (
+            <DevExportsTab
+              bookings={bookings}
+              draft={draft}
+              lang={lang}
+              onShowBanner={showBanner}
+            />
+          )}
+
+          {/* ==================== 7. THEMES & VISUALS ==================== */}
           {activeSection === 'themes' && (
             <div key="themes" className="anim-step-in space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                    {isAr ? 'المظهر وألوان الموقع بالكامل' : 'Theme & Visual Controls'}
+                    {isAr ? 'ألوان الموقع والشكل' : 'Site Colors & Theme'}
                   </h2>
                   <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                    {isAr ? 'اختر هوية الألوان للموقع واضغط حفظ لتطبيقها فوراً عند جميع الزوار' : 'Select a color preset to apply across the booking and control portals'}
+                    {isAr ? 'اختار لون الموقع واضغط حفظ عشان يتغير عند كل الناس' : 'Pick a color style and save to update the site'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void handleSaveConfig()}
-                  disabled={savingConfig}
-                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
-                >
-                  <Save className="w-4 h-4" />
-                  <span>{isAr ? 'حفظ المظهر' : 'Save Theme'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsPreviewOpen(true)}
+                    className="btn-brutal px-3.5 py-2.5 rounded-xl bg-white text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Monitor className="w-4 h-4" />
+                    <span>{isAr ? 'معاينة كاملة' : 'Preview'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveConfig()}
+                    disabled={savingConfig}
+                    className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{isAr ? 'حفظ اللون' : 'Save Color'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -2198,18 +2884,87 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   );
                 })}
               </div>
+
+              {/* Extra Theme Options + Mini Live Swatch Preview */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
+                  <h3 className="text-sm font-black text-[#111113]">
+                    {isAr ? 'إعدادات الهيدر' : 'Header Display Options'}
+                  </h3>
+                  <SwitchTile
+                    title={isAr ? 'زرار تغيير اللغة في أعلى الموقع' : 'Show Language Switcher'}
+                    desc={isAr ? 'إظهار أو إخفاء زرار عربي / EN في الصفحة الرئيسية' : 'Show AR/EN toggle in public header'}
+                    checked={draft.theme.showHeaderLangSwitch}
+                    onChange={(v) => updateDraft((c) => ({ ...c, theme: { ...c.theme, showHeaderLangSwitch: v } }))}
+                  />
+                </div>
+
+                <div
+                  className="border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-wrap items-center justify-between gap-4"
+                  style={{ backgroundColor: selectedThemeMeta.bgHex }}
+                >
+                  <div>
+                    <p className="text-xs font-bold text-[#111113]/60">{isAr ? 'شكل الزرار على الخلفية' : 'Live Swatch Preview'}</p>
+                    <p className="text-base font-black text-[#111113] mt-0.5">
+                      {isAr ? selectedThemeMeta.nameAr : selectedThemeMeta.nameEn}
+                    </p>
+                  </div>
+                  <span
+                    className="px-4 py-2.5 rounded-xl border-2 border-[#111113] shadow-brutal-sm text-xs font-black"
+                    style={{
+                      backgroundColor: selectedThemeMeta.primaryHex,
+                      color: selectedThemeMeta.btnTextHex,
+                    }}
+                  >
+                    {isAr ? 'احجز تذكرتك دلوقتي' : 'Book Your Ticket'}
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
-          {/* ==================== 7. DIAGNOSTICS & JSON CONFIG ==================== */}
+          {/* ==================== 8. BACKUPS & SNAPSHOTS ==================== */}
+          {activeSection === 'backups' && (
+            <DevBackupsTab
+              liveConfig={siteConfig}
+              draft={draft}
+              hasUnsaved={hasUnsaved}
+              snapshots={snapshots}
+              lang={lang}
+              onApplyDraft={(cfg) => {
+                setDraft(cfg);
+                setHasUnsaved(true);
+              }}
+              onSaveSnapshotNow={(note) => {
+                saveSnapshot(draft, note);
+                showBanner('success', isAr ? 'اتحفظت النسخة في السجل' : 'Snapshot saved');
+              }}
+              onRestoreSnapshot={(snap) => {
+                setDraft(snap.config);
+                setHasUnsaved(true);
+                showBanner('warning', isAr ? `رجّعت نسخة "${snap.note}" — اضغط حفظ لتطبيقها` : `Loaded snapshot "${snap.note}"`);
+              }}
+              onDeleteSnapshot={(id) => {
+                setSnapshots((prev) => {
+                  const next = prev.filter((s) => s.id !== id);
+                  localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(next));
+                  return next;
+                });
+              }}
+              onSaveConfig={(cfg) => handleSaveConfig(cfg)}
+              onShowBanner={showBanner}
+            />
+          )}
+
+          {/* ==================== 9. DIAGNOSTICS & JSON CONFIG ==================== */}
           {activeSection === 'diagnostics' && (
             <div key="diagnostics" className="anim-step-in space-y-6">
               <div>
                 <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
-                  {isAr ? 'تشخيص قاعدة البيانات وإعدادات JSON' : 'System Diagnostics & JSON Config'}
+                  {isAr ? 'فحص القاعدة وملف JSON' : 'Connection & JSON Config'}
                 </h2>
                 <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
-                  {isAr ? 'اختبار سرعة اتصال Firebase المباشر وعرض وتصدير ملف الإعدادات بالكامل' : 'Live Firestore ping test and raw JSON configuration management'}
+                  {isAr ? 'جرّب سرعة الاتصال، ضيف حجوزات للتجربة، أو عدّل الإعدادات يدوي' : 'Ping Firestore, add test data, or edit raw JSON'}
                 </p>
               </div>
 
@@ -2219,7 +2974,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   <div className="flex items-center gap-2">
                     <Activity className="w-5 h-5 text-emerald-700" />
                     <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                      {isAr ? 'فحص اتصال قاعدة البيانات (Firebase Firestore)' : 'Firestore Connection Test'}
+                      {isAr ? 'اختبار اتصال Firebase' : 'Firebase Ping Test'}
                     </h3>
                   </div>
 
@@ -2230,12 +2985,20 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       setPingBusy(true);
                       const res = await measureFirestorePing();
                       setPingResult(res);
+                      setPingHistory((prev) => [
+                        {
+                          time: new Date().toLocaleTimeString(isAr ? 'ar-EG' : 'en-US'),
+                          ok: res.ok,
+                          latencyMs: res.latencyMs,
+                        },
+                        ...prev,
+                      ].slice(0, 5));
                       setPingBusy(false);
                     }}
                     className="btn-brutal px-4 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
                     {pingBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                    <span>{isAr ? 'اختبار السرعة الآن' : 'Run Ping Test'}</span>
+                    <span>{isAr ? 'اختبار الآن' : 'Test Ping'}</span>
                   </button>
                 </div>
 
@@ -2248,15 +3011,30 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     <span>
                       {pingResult.ok
                         ? isAr
-                          ? 'الاتصال بالسيرفر سليم وشغال بنجاح ✓'
-                          : 'Connected to Firestore Server ✓'
+                          ? 'الاتصال سليم وشغال ✓'
+                          : 'Connected ✓'
                         : `${isAr ? 'خطأ:' : 'Error:'} ${pingResult.error}`}
                     </span>
                     <span className="font-mono tabular-nums">{pingResult.latencyMs} ms</span>
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                {pingHistory.length > 0 && (
+                  <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+                    {pingHistory.map((h, i) => (
+                      <span
+                        key={`${h.time}-${i}`}
+                        className={`px-2.5 py-1 rounded-lg border border-[#111113]/30 font-bold tabular-nums ${
+                          h.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-900'
+                        }`}
+                      >
+                        {h.time} · {h.latencyMs} ms
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] space-y-1">
                     <span className="text-[#111113]/60 font-bold block">Firebase Project ID</span>
                     <span dir="ltr" className="font-mono font-black text-[#111113] block truncate">
@@ -2269,47 +3047,122 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                       {firebaseConfig.firestoreDatabaseId}
                     </span>
                   </div>
+                  <div className="p-3 rounded-xl bg-[#F8F7F4] border-2 border-[#111113] space-y-1">
+                    <span className="text-[#111113]/60 font-bold flex items-center gap-1">
+                      <HardDrive className="w-3.5 h-3.5" />
+                      <span>{isAr ? 'حالة المتصفح' : 'Client Status'}</span>
+                    </span>
+                    <span className="font-black text-[#111113] block">
+                      {typeof navigator !== 'undefined' && navigator.onLine
+                        ? isAr
+                          ? 'متصل بالنت'
+                          : 'Online'
+                        : isAr
+                        ? 'أوفلاين'
+                        : 'Offline'}{' '}
+                      · {snapshots.length} {isAr ? 'نسخ محلية' : 'snapshots'}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* Download Standalone HTML for VS Code */}
-              <div className="bg-[#EFECE6] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-wrap items-center justify-between gap-4">
+              {/* Test Data Helper for Dev Verification */}
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h3 className="text-sm sm:text-base font-black text-[#111113] flex items-center gap-2">
-                    <Code2 className="w-5 h-5 text-[#111113]" />
-                    <span>
-                      {isAr ? 'تصدير كود الموقع كملف واحد (HTML)' : 'Export Standalone Website File (HTML)'}
-                    </span>
+                    <Sparkles className="w-4 h-4 text-[#CA8A04]" />
+                    <span>{isAr ? 'حجوزات تجريبية للاختبار' : 'Test Data Seeder'}</span>
                   </h3>
-                  <p className="text-xs font-bold text-[#111113]/70 mt-1">
+                  <p className="text-xs font-bold text-[#111113]/65 mt-0.5">
                     {isAr
-                      ? 'ملف HTML متكامل يفتح في VS Code ككود برمجي مرتب وفي نفس الوقت يعمل كموقع حي بالمتصفح.'
-                      : 'Self-contained HTML + CSS + JS file ready for VS Code inspection and browser preview.'}
+                      ? 'تقدر تضيف 3 أسماء مكتوب عليهم (تجريبي) تجرب بيهم الماسح والإكسيل وتمسحهم بضغطة واحدة بعد ما تخلص'
+                      : 'Add or clear 3 clearly tagged sample bookings for testing'}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadStandaloneWebsiteHtml(draft);
-                    showBanner(
-                      'success',
-                      isAr
-                        ? 'تم تحميل ملف الموقع (raphael-feast-2027-website.html) بنجاح!'
-                        : 'Downloaded raphael-feast-2027-website.html!'
-                    );
-                  }}
-                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black flex items-center gap-2 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>{isAr ? 'تحميل ملف HTML الآن' : 'Download HTML File'}</span>
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={seedBusy}
+                    onClick={async () => {
+                      setSeedBusy(true);
+                      try {
+                        const area = draft.form.areas[0]?.value || 'الملكة';
+                        await Promise.all([
+                          createBookingWithOptionalCodeInDb(event, {
+                            fullName: 'تجريبي - مينا جورج',
+                            phone: '01200000001',
+                            gender: 'male',
+                            isDeacon: true,
+                            area,
+                            address: 'عنوان تجريبي 1',
+                            age: '21',
+                            statusType: 'student',
+                          }),
+                          createBookingWithOptionalCodeInDb(event, {
+                            fullName: 'تجريبي - مريم عادل',
+                            phone: '01200000002',
+                            gender: 'female',
+                            isDeacon: false,
+                            area,
+                            address: 'عنوان تجريبي 2',
+                            age: '23',
+                            statusType: 'graduate',
+                          }),
+                          createBookingWithOptionalCodeInDb(event, {
+                            fullName: 'تجريبي - بيتر عماد',
+                            phone: '01200000003',
+                            gender: 'male',
+                            isDeacon: false,
+                            area,
+                            address: 'عنوان تجريبي 3',
+                            age: '20',
+                            statusType: 'student',
+                            checkedIn: true,
+                          }),
+                        ]);
+                        showBanner('success', isAr ? 'انضافت 3 حجوزات تجريبية بنجاح' : 'Added 3 sample bookings');
+                      } catch {
+                        showBanner('error', isAr ? 'مقدرتش أضيف الحجوزات التجريبية' : 'Failed adding samples');
+                      } finally {
+                        setSeedBusy(false);
+                      }
+                    }}
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer disabled:opacity-50"
+                  >
+                    {seedBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin inline me-1" /> : null}
+                    {isAr ? 'إضافة 3 حجوزات تجريبية' : 'Add 3 Test Bookings'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={seedBusy}
+                    onClick={async () => {
+                      const testIds = bookings
+                        .filter((b) => b.attendee.fullName.startsWith('تجريبي'))
+                        .map((b) => b.bookingId);
+                      if (testIds.length === 0) {
+                        showBanner('warning', isAr ? 'مفيش حجوزات تجريبية مضافة دلوقتي' : 'No sample bookings found');
+                        return;
+                      }
+                      setSeedBusy(true);
+                      try {
+                        const removed = await bulkDeleteByIdsInDb(testIds);
+                        showBanner('warning', isAr ? `اتمسح ${removed} حجز تجريبي` : `Removed ${removed} samples`);
+                      } finally {
+                        setSeedBusy(false);
+                      }
+                    }}
+                    className="btn-brutal px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-900 border-2 border-[#111113] shadow-brutal-sm text-xs font-black cursor-pointer disabled:opacity-50"
+                  >
+                    {isAr ? 'مسح التجريبي بس' : 'Clear Samples'}
+                  </button>
+                </div>
               </div>
 
               {/* Raw JSON Editor */}
               <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm sm:text-base font-black text-[#111113]">
-                    {isAr ? 'محرر الإعدادات المتقدم (JSON Config)' : 'Advanced JSON Config Editor'}
+                    {isAr ? 'ملف الإعدادات JSON' : 'Raw JSON Config'}
                   </h3>
                   <div className="flex items-center gap-2">
                     <button
@@ -2337,7 +3190,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                             theme: { ...DEFAULT_SITE_CONFIG.theme, ...(parsed.theme || {}) },
                           };
                           setDraft(merged);
-                          void handleSaveConfig(merged);
+                          void handleSaveConfig(merged, isAr ? 'تعديل من JSON' : 'Applied JSON edit');
                         } catch {
                           setJsonError(isAr ? 'صيغة الـ JSON غير صحيحة، راجع الأقواس والفواصل.' : 'Invalid JSON syntax');
                         }
@@ -2368,13 +3221,46 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         </main>
       </div>
 
+      {/* Quick Command Palette (Ctrl+K) */}
+      <CommandPaletteModal
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        lang={lang}
+        commands={allCommands}
+        bookings={bookings}
+        onInspectBooking={(b) => setInspectedBooking(b)}
+      />
+
+      {/* Live Preview Modal */}
+      <LivePreviewModal
+        isOpen={isPreviewOpen}
+        onClose={() => setIsPreviewOpen(false)}
+        draft={draft}
+        initialLang={lang}
+      />
+
+      {/* Link Share QR Modal */}
+      <ShareQrModal
+        target={shareQrTarget}
+        onClose={() => setShareQrTarget(null)}
+        lang={lang}
+        onCopied={() => showBanner('success', isAr ? 'اتنسخ الرابط' : 'Copied')}
+      />
+
+      {/* Attendee Ticket Inspector Modal */}
+      <InspectTicketModal
+        booking={inspectedBooking}
+        onClose={() => setInspectedBooking(null)}
+        lang={lang}
+      />
+
       {/* Add Manual Booking Modal */}
       {isAddModalOpen && (
         <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="anim-modal-in w-full max-w-lg bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl my-8">
             <div className="flex items-center justify-between border-b-2 border-[#111113]/10 pb-3">
               <h3 className="text-base font-black text-[#111113]">
-                {isAr ? 'إضافة حجز جديد (صلاحية المبرمج)' : 'Create Booking Manually'}
+                {isAr ? 'إضافة حجز جديد' : 'New Booking'}
               </h3>
               <button type="button" onClick={() => setIsAddModalOpen(false)} className="p-1 cursor-pointer">
                 <X className="w-5 h-5" />
@@ -2497,7 +3383,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
           <div className="anim-modal-in w-full max-w-lg bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl my-8">
             <div className="flex items-center justify-between border-b-2 border-[#111113]/10 pb-3">
               <h3 className="text-base font-black text-[#111113]">
-                {isAr ? `تعديل شامل للحجز #${editingMasterBooking.bookingId}` : `Edit #${editingMasterBooking.bookingId}`}
+                {isAr ? `تعديل حجز #${editingMasterBooking.bookingId}` : `Edit #${editingMasterBooking.bookingId}`}
               </h3>
               <button type="button" onClick={() => setEditingMasterBooking(null)} className="p-1 cursor-pointer">
                 <X className="w-5 h-5" />
@@ -2616,17 +3502,17 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
               <AlertTriangle className="w-5 h-5" />
               <span>
                 {bulkActionModal === 'reset-checkins'
-                  ? isAr ? 'تأكيد تصفير حضور الكل' : 'Confirm Reset Check-ins'
+                  ? isAr ? 'هتصفر حضور الكل؟' : 'Reset all check-ins?'
                   : bulkActionModal === 'delete-cancelled'
-                  ? isAr ? 'تأكيد حذف الحجوزات الملغاة' : 'Confirm Delete Cancelled'
-                  : isAr ? 'تحذير: مسح قاعدة الحجوزات بالكامل!' : 'Warning: Wipe All Bookings!'}
+                  ? isAr ? 'تمسح الحجوزات الملغاة؟' : 'Delete cancelled bookings?'
+                  : isAr ? 'تحذير: هتمسح كل الحجوزات!' : 'Warning: Delete All Bookings!'}
               </span>
             </h3>
 
             {bulkActionModal === 'wipe-all' ? (
               <div className="space-y-3">
                 <p className="text-xs font-bold text-[#111113]/75">
-                  {isAr ? 'سيتم حذف جميع بيانات المسجلين نهائياً! اكتب كلمة DELETE للتأكيد:' : 'Type DELETE to confirm wiping all bookings:'}
+                  {isAr ? 'الخطوة دي هتمسح بيانات الناس كلها ومفيش رجوع فيها. اكتب DELETE للتأكيد:' : 'This will wipe every booking permanently. Type DELETE to confirm:'}
                 </p>
                 <input
                   type="text"
@@ -2640,8 +3526,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             ) : (
               <p className="text-xs font-bold text-[#111113]/75">
                 {bulkActionModal === 'reset-checkins'
-                  ? isAr ? 'سيتم إعادة ضبط حالة الحضور للجميع إلى "لم يحضر".' : 'All checked-in flags will be cleared.'
-                  : isAr ? 'سيتم حذف كل الحجوزات الملغاة نهائياً.' : 'Cancelled bookings will be permanently deleted.'}
+                  ? isAr ? 'كل الناس هترجع حالتهم "لم يحضر".' : 'All attendees will be marked not checked in.'
+                  : isAr ? 'أي حجز حالته ملغي هيتمسح من القاعدة.' : 'All cancelled bookings will be permanently removed.'}
               </p>
             )}
 
@@ -2653,7 +3539,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 className="btn-brutal flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer disabled:opacity-40"
               >
                 {bulkBusy ? <Loader2 className="w-4 h-4 animate-spin inline me-1" /> : null}
-                {isAr ? 'تأكيد التنفيذ' : 'Confirm'}
+                {isAr ? 'أيوه، نفّذ' : 'Confirm'}
               </button>
               <button
                 type="button"
@@ -2672,10 +3558,10 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         <div className="anim-backdrop-in fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="anim-modal-in w-full max-w-sm bg-white border-2 border-[#111113] rounded-3xl p-6 space-y-4 shadow-brutal-xl">
             <h3 className="text-base font-black text-[#111113]">
-              {isAr ? 'استعادة الإعدادات الافتراضية؟' : 'Reset All Settings to Defaults?'}
+              {isAr ? 'ترجّع كل حاجة زي ما كانت؟' : 'Reset Everything to Defaults?'}
             </h3>
             <p className="text-xs font-bold text-[#111113]/75">
-              {isAr ? 'سيعود كل النص والألوان وإعدادات الماسح للوضع الافتراضي.' : 'All site texts, theme, and portal controls will be reset.'}
+              {isAr ? 'كل الكلام والألوان وإعدادات الصفحات هيرجعوا للوضع الأساسي.' : 'All site texts, colors, and portal controls will go back to default.'}
             </p>
             <div className="flex gap-2">
               <button
@@ -2684,7 +3570,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                 onClick={() => void handleResetDefaults()}
                 className="btn-brutal flex-1 py-2.5 rounded-xl bg-[#111113] text-[#FACC15] border-2 border-[#111113] shadow-brutal-sm font-black text-xs cursor-pointer"
               >
-                {isAr ? 'استعادة الآن' : 'Reset Now'}
+                {isAr ? 'رجّع الأساسي' : 'Reset Now'}
               </button>
               <button
                 type="button"
@@ -2698,16 +3584,14 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
         </div>
       )}
 
-      {/* Matching Warm Footer Bar */}
+      {/* Footer */}
       <footer className="bg-[#EFECE6] text-[#111113] border-t-2 border-[#111113] py-4 sm:py-5 px-4 sm:px-8 mt-auto">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs font-bold text-[#111113]/80">
             {isAr ? draft.site.copyrightTextAr : draft.site.copyrightTextEn}
           </p>
           <p className="text-xs font-black text-[#111113] flex items-center gap-1.5">
-            <span className="text-[#CA8A04]">✦</span>
-            <span>{isAr ? `لوحة المبرمج · ${draft.site.developerCreditNameAr}` : `Developer Portal · ${draft.site.developerCreditNameEn}`}</span>
-            <span className="text-[#CA8A04]">✦</span>
+            <span>{isAr ? `تصميم وتطوير ${draft.site.developerCreditNameAr}` : `Built by ${draft.site.developerCreditNameEn}`}</span>
           </p>
         </div>
       </footer>
@@ -2715,7 +3599,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   );
 };
 
-/* Neo-Brutalist Reusable Subcomponents (Matching Public Booking Site) */
+/* Reusable Subcomponents */
 const StatCard: React.FC<{
   label: string;
   value: number | string;
@@ -2734,7 +3618,7 @@ const StatCard: React.FC<{
     <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal-sm p-3.5 space-y-1 hover:-translate-y-0.5 transition-transform duration-200">
       <p className="text-[11px] font-black text-[#111113]/65 truncate">{label}</p>
       <div className="flex items-baseline gap-1.5">
-        <span className={`anim-tick text-2xl font-black tabular-nums ${toneClass}`}>{value}</span>
+        <span className={`text-2xl font-black tabular-nums ${toneClass}`}>{value}</span>
         {sub && <span className="text-[11px] font-black text-[#111113]/50 tabular-nums">{sub}</span>}
       </div>
     </div>

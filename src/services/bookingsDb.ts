@@ -624,6 +624,70 @@ export async function bulkDeleteAllBookingsInDb(bookings: Booking[]): Promise<nu
   return processed;
 }
 
+export async function bulkSetCheckInForIdsInDb(
+  bookingIds: string[],
+  checkedIn: boolean
+): Promise<number> {
+  const validIds = bookingIds.filter((id) => isValidBookingCode(id));
+  if (validIds.length === 0) return 0;
+
+  let processed = 0;
+  for (let i = 0; i < validIds.length; i += 400) {
+    const chunk = validIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      batch.update(doc(db, BOOKINGS_COLLECTION, id), {
+        checkedIn,
+        checkedInAt: checkedIn ? serverTimestamp() : deleteField(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    processed += chunk.length;
+  }
+  return processed;
+}
+
+export async function bulkSetStatusForIdsInDb(
+  bookingIds: string[],
+  status: 'confirmed' | 'cancelled'
+): Promise<number> {
+  const validIds = bookingIds.filter((id) => isValidBookingCode(id));
+  if (validIds.length === 0) return 0;
+
+  let processed = 0;
+  for (let i = 0; i < validIds.length; i += 400) {
+    const chunk = validIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      batch.update(doc(db, BOOKINGS_COLLECTION, id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    processed += chunk.length;
+  }
+  return processed;
+}
+
+export async function bulkDeleteByIdsInDb(bookingIds: string[]): Promise<number> {
+  const validIds = bookingIds.filter((id) => isValidBookingCode(id));
+  if (validIds.length === 0) return 0;
+
+  let processed = 0;
+  for (let i = 0; i < validIds.length; i += 400) {
+    const chunk = validIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      batch.delete(doc(db, BOOKINGS_COLLECTION, id));
+    }
+    await batch.commit();
+    processed += chunk.length;
+  }
+  return processed;
+}
+
 export async function importBookingsInDb(
   event: EventItem,
   records: Array<Partial<Booking>>

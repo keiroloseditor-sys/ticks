@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { Wrench } from 'lucide-react';
 import { EventItem, Booking, Language } from './types';
 import { SiteConfig } from './types/siteConfig';
 import { INITIAL_EVENTS } from './data/events';
@@ -18,6 +17,7 @@ import { EventDetailModal } from './components/EventDetailModal';
 import { Footer } from './components/Footer';
 import { ClickRippleLayer } from './components/MotionEffects';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { MaintenanceView } from './components/MaintenanceView';
 import { cancelBookingInDb, getTotalBookingsCountInDb } from './services/bookingsDb';
 import { subscribeToSiteConfig } from './services/siteConfigDb';
 
@@ -202,7 +202,6 @@ export default function App() {
   const isCapacityFull =
     siteConfig.site.maxCapacity > 0 && totalBookingsCount >= siteConfig.site.maxCapacity;
   const isBookingAllowed = siteConfig.site.isBookingOpen && !isCapacityFull;
-  const isAr = lang === 'ar';
 
   return (
     <ErrorBoundary>
@@ -215,6 +214,9 @@ export default function App() {
             event={mainEvent}
             siteConfig={siteConfig}
             lang={lang}
+            onToggleLang={() => {
+              setLang((prev) => (prev === 'ar' ? 'en' : 'ar'));
+            }}
             onExitToSite={() => {
               setIsDevOpen(false);
               window.history.replaceState(null, '', '/');
@@ -259,19 +261,12 @@ export default function App() {
           />
         ) : /* 4. Global Maintenance Mode Gate (Public Site Only) */
         siteConfig.site.isMaintenanceMode ? (
-          <div className="min-h-screen bg-[#EFECE6] flex flex-col items-center justify-center p-4 sm:p-6 text-center">
-            <div className="max-w-md w-full bg-white border-2 border-[#111113] rounded-3xl p-8 shadow-brutal-lg space-y-4">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#FACC15] border-2 border-[#111113] flex items-center justify-center">
-                <Wrench className="w-8 h-8 text-[#111113]" />
-              </div>
-              <h1 className="text-xl sm:text-2xl font-black text-[#111113]">
-                {isAr ? siteConfig.site.maintenanceTitleAr : siteConfig.site.maintenanceTitleEn}
-              </h1>
-              <p className="text-sm font-semibold text-[#111113]/75 leading-relaxed">
-                {isAr ? siteConfig.site.maintenanceMessageAr : siteConfig.site.maintenanceMessageEn}
-              </p>
-            </div>
-          </div>
+          <MaintenanceView
+            event={mainEvent}
+            siteConfig={siteConfig}
+            lang={lang}
+            onToggleLang={() => setLang((prev) => (prev === 'ar' ? 'en' : 'ar'))}
+          />
         ) : /* 5. Full-Page Booking Form */
         activeBookingEvent && isBookingAllowed ? (
           <BookingModal
