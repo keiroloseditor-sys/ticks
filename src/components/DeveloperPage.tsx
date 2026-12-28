@@ -71,6 +71,7 @@ import {
   subscribeToAllBookingsForAdmin,
 } from '../services/bookingsDb';
 import { downloadStandaloneWebsiteHtml } from '../utils/exportStandaloneHtml';
+import { formatBookedAtDisplay, sortBookingsByLatest } from '../utils/exportBookings';
 import { DevLoginScreen } from './dev/DevLoginScreen';
 import { DevExportsTab } from './dev/DevExportsTab';
 import { ConfigSnapshot, DevBackupsTab } from './dev/DevBackupsTab';
@@ -459,7 +460,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       );
     });
 
-    const sorted = [...list];
+    const sorted = sortBookingsByLatest(list);
     if (sortBy === 'oldest') sorted.reverse();
     else if (sortBy === 'code') sorted.sort((a, b) => a.bookingId.localeCompare(b.bookingId));
     else if (sortBy === 'name') sorted.sort((a, b) => a.attendee.fullName.localeCompare(b.attendee.fullName, 'ar'));
@@ -542,6 +543,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     const headers = [
       'الكود',
       'الاسم بالكامل',
+      'حجز إمتى',
       'الموبايل',
       'موبايل إضافي',
       'النوع',
@@ -552,11 +554,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       'الصفة',
       'الحالة',
       'حضر الحفلة',
-      'وقت التسجيل',
     ];
-    const rows = bookings.map((b) => [
+    const rows = sortBookingsByLatest(bookings).map((b) => [
       b.bookingId,
       b.attendee.fullName,
+      formatBookedAtDisplay(b.bookedAt, isAr),
       b.attendee.phone,
       b.attendee.secondaryPhone || '',
       b.attendee.gender === 'female' ? 'بنت' : 'ولد',
@@ -567,7 +569,6 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       b.attendee.statusType === 'graduate' ? 'خريج' : 'طالب جامعي',
       b.status === 'cancelled' ? 'ملغي' : 'مؤكد',
       b.checkedIn ? 'حضر' : 'لم يحضر',
-      b.bookedAt,
     ]);
     const csvContent =
       '\uFEFF' +
@@ -2622,6 +2623,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                         </th>
                         <th className="py-3.5 px-3 text-start">{isAr ? 'الكود' : 'Code'}</th>
                         <th className="py-3.5 px-3 text-start">{isAr ? 'الاسم' : 'Name'}</th>
+                        <th className="py-3.5 px-3 text-start">{isAr ? 'حجز إمتى' : 'Booked At'}</th>
                         <th className="py-3.5 px-3 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
                         <th className="py-3.5 px-3 text-start">{isAr ? 'المنطقة' : 'Area'}</th>
                         <th className="py-3.5 px-3 text-start">{isAr ? 'الحالة' : 'Status'}</th>
@@ -2632,14 +2634,14 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                     <tbody className="divide-y-2 divide-[#111113]/10 text-xs sm:text-sm">
                       {loadingBookings && bookings.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-10 text-center text-[#111113]/65 font-bold">
+                          <td colSpan={9} className="py-10 text-center text-[#111113]/65 font-bold">
                             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
                             <span>{isAr ? 'جاري التحميل...' : 'Loading...'}</span>
                           </td>
                         </tr>
                       ) : filteredMasterBookings.length === 0 ? (
                         <tr>
-                          <td colSpan={8} className="py-10 text-center text-[#111113]/65 font-black">
+                          <td colSpan={9} className="py-10 text-center text-[#111113]/65 font-black">
                             {isAr ? 'لا توجد حجوزات مطابقة' : 'No matching bookings'}
                           </td>
                         </tr>
@@ -2669,6 +2671,9 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                                   {b.attendee.gender === 'male' ? (b.attendee.isDeacon ? (isAr ? 'ولد · شماس' : 'Male · Deacon') : isAr ? 'ولد' : 'Male') : isAr ? 'بنت' : 'Female'}{' '}
                                   · {b.attendee.age} · {b.attendee.statusType === 'graduate' ? (isAr ? 'خريج' : 'Grad') : isAr ? 'طالب' : 'Student'}
                                 </div>
+                              </td>
+                              <td className="py-2.5 px-3 text-xs font-bold text-[#111113]/75 whitespace-nowrap tabular-nums">
+                                {formatBookedAtDisplay(b.bookedAt, isAr)}
                               </td>
                               <td className="py-2.5 px-3 font-mono tabular-nums text-xs font-bold" dir="ltr">
                                 <div>{b.attendee.phone}</div>

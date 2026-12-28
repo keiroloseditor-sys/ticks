@@ -8,6 +8,56 @@ function formatAreaLabel(area: string | undefined): string {
   return (area || '').trim() || '—';
 }
 
+export function getBookedTimestampMs(b: Booking): number {
+  const ms = b.bookedAt ? new Date(b.bookedAt).getTime() : 0;
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function sortBookingsByLatest(bookings: Booking[]): Booking[] {
+  return [...bookings].sort((a, b) => getBookedTimestampMs(b) - getBookedTimestampMs(a));
+}
+
+export function formatBookedAtDisplay(iso: string | undefined, isAr: boolean): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  try {
+    return d.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return d.toISOString().slice(0, 16).replace('T', ' ');
+  }
+}
+
+function formatBookedAtParts(
+  iso: string | undefined,
+  isAr: boolean
+): { dateStr: string; timeStr: string } {
+  if (!iso) return { dateStr: '—', timeStr: '' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { dateStr: '—', timeStr: '' };
+  try {
+    return {
+      dateStr: d.toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      }),
+      timeStr: d.toLocaleTimeString(isAr ? 'ar-EG' : 'en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    };
+  } catch {
+    const s = d.toISOString();
+    return { dateStr: s.slice(0, 10), timeStr: s.slice(11, 16) };
+  }
+}
+
 function formatDateTime(iso: string | undefined, isAr: boolean): string {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -98,11 +148,14 @@ export function exportBookingsToExcel(
     minute: '2-digit',
   });
 
+  const sortedBookings = sortBookingsByLatest(bookings);
+
   const headers = isAr
     ? [
         '#',
         'الكود',
         'الاسم بالكامل',
+        'حجز إمتى',
         'رقم الموبايل',
         'موبايل احتياطي',
         'النوع',
@@ -112,12 +165,12 @@ export function exportBookingsToExcel(
         'العنوان بالتفصيل',
         'الصفة',
         'حالة الحجز',
-        'تاريخ التسجيل',
       ]
     : [
         '#',
         'Code',
         'Full Name',
+        'Booked At',
         'Phone',
         'Secondary Phone',
         'Gender',
@@ -127,13 +180,13 @@ export function exportBookingsToExcel(
         'Address',
         'Type',
         'Status',
-        'Registered At',
       ];
 
-  const dataRows = bookings.map((b, index) => [
+  const dataRows = sortedBookings.map((b, index) => [
     index + 1,
     b.bookingId,
     b.attendee.fullName || '—',
+    formatDateTime(b.bookedAt, isAr),
     b.attendee.phone || '—',
     b.attendee.secondaryPhone || '—',
     b.attendee.gender === 'female'
@@ -155,7 +208,6 @@ export function exportBookingsToExcel(
     b.attendee.address || '—',
     typeText(b, isAr),
     bookingStatusText(b, isAr),
-    formatDateTime(b.bookedAt, isAr),
   ]);
 
   const titleRow = [
@@ -198,6 +250,7 @@ export function exportBookingsToExcel(
     { wch: 6 },
     { wch: 10 },
     { wch: 30 },
+    { wch: 24 },
     { wch: 16 },
     { wch: 16 },
     { wch: 10 },
@@ -207,7 +260,6 @@ export function exportBookingsToExcel(
     { wch: 34 },
     { wch: 15 },
     { wch: 12 },
-    { wch: 22 },
   ];
 
   worksheet['!rows'] = [
@@ -326,6 +378,8 @@ interface PreparedRow {
   nameLines: string[];
   areaLine: string;
   addressLines: string[];
+  bookedDateStr: string;
+  bookedTimeStr: string;
   rowHeight: number;
 }
 
@@ -361,15 +415,18 @@ export async function exportBookingsToPdf(
   const MARGIN_BOTTOM = FOOTER_H + 22;
   const CONTENT_W = PAGE_W - MARGIN_X * 2; // 1128px
 
+  const sortedBookings = sortBookingsByLatest(bookings);
+
   const columns: PdfColumn[] = [
-    { key: 'idx', label: '#', width: 48, align: 'center' },
-    { key: 'code', label: isAr ? 'الكود' : 'Code', width: 84, align: 'center' },
-    { key: 'name', label: isAr ? 'الاسم بالكامل' : 'Full Name', width: 268, align: 'start' },
-    { key: 'phone', label: isAr ? 'الموبايل' : 'Phone', width: 146, align: 'center' },
-    { key: 'gender', label: isAr ? 'النوع' : 'Gender', width: 112, align: 'center' },
-    { key: 'age', label: isAr ? 'السن' : 'Age', width: 56, align: 'center' },
-    { key: 'location', label: isAr ? 'المنطقة والعنوان' : 'Area & Address', width: 294, align: 'start' },
-    { key: 'type', label: isAr ? 'الصفة' : 'Type', width: 120, align: 'center' },
+    { key: 'idx', label: '#', width: 44, align: 'center' },
+    { key: 'code', label: isAr ? 'الكود' : 'Code', width: 78, align: 'center' },
+    { key: 'name', label: isAr ? 'الاسم بالكامل' : 'Full Name', width: 242, align: 'start' },
+    { key: 'bookedAt', label: isAr ? 'حجز إمتى' : 'Booked At', width: 150, align: 'center' },
+    { key: 'phone', label: isAr ? 'الموبايل' : 'Phone', width: 134, align: 'center' },
+    { key: 'gender', label: isAr ? 'النوع' : 'Gender', width: 100, align: 'center' },
+    { key: 'age', label: isAr ? 'السن' : 'Age', width: 50, align: 'center' },
+    { key: 'location', label: isAr ? 'المنطقة والعنوان' : 'Area & Address', width: 230, align: 'start' },
+    { key: 'type', label: isAr ? 'الصفة' : 'Type', width: 100, align: 'center' },
   ];
 
   const measureCanvas = document.createElement('canvas');
@@ -380,16 +437,18 @@ export async function exportBookingsToPdf(
     throw new Error('Could not create canvas context for PDF export');
   }
 
-  const preparedRows: PreparedRow[] = bookings.map((b, idx) => {
+  const preparedRows: PreparedRow[] = sortedBookings.map((b, idx) => {
     mCtx.font = `700 18px ${FONT_STACK}`;
-    const nameLines = wrapTextLines(mCtx, b.attendee.fullName || '—', 240, 2);
+    const nameLines = wrapTextLines(mCtx, b.attendee.fullName || '—', 216, 2);
 
     mCtx.font = `600 15px ${FONT_STACK}`;
     const areaLine = formatAreaLabel(b.attendee.area);
-    const addressLines = wrapTextLines(mCtx, b.attendee.address || '—', 266, 2);
+    const addressLines = wrapTextLines(mCtx, b.attendee.address || '—', 204, 2);
 
-    const contentLines = Math.max(nameLines.length, 1 + addressLines.length);
-    const rowHeight = Math.max(58, 22 + contentLines * 22);
+    const { dateStr: bookedDateStr, timeStr: bookedTimeStr } = formatBookedAtParts(b.bookedAt, isAr);
+
+    const contentLines = Math.max(nameLines.length, 1 + addressLines.length, bookedTimeStr ? 2 : 1);
+    const rowHeight = Math.max(60, 22 + contentLines * 22);
 
     return {
       index: idx + 1,
@@ -397,6 +456,8 @@ export async function exportBookingsToPdf(
       nameLines,
       areaLine,
       addressLines,
+      bookedDateStr,
+      bookedTimeStr,
       rowHeight,
     };
   });
@@ -621,6 +682,22 @@ export async function exportBookingsToPdf(
           row.nameLines.forEach((line, lIdx) => {
             ctx.fillText(line, padX, startY + lIdx * 22);
           });
+        } else if (col.key === 'bookedAt') {
+          ctx.direction = isAr ? 'rtl' : 'ltr';
+          ctx.textAlign = 'center';
+          if (row.bookedTimeStr) {
+            const topY = rowY + rowHeight / 2 - 10;
+            ctx.fillStyle = '#111113';
+            ctx.font = `800 14px ${FONT_STACK}`;
+            ctx.fillText(row.bookedDateStr, x + col.width / 2, topY);
+            ctx.fillStyle = '#71717A';
+            ctx.font = `700 13px ${FONT_STACK}`;
+            ctx.fillText(row.bookedTimeStr, x + col.width / 2, topY + 20);
+          } else {
+            ctx.fillStyle = '#71717A';
+            ctx.font = `700 14px ${FONT_STACK}`;
+            ctx.fillText(row.bookedDateStr, x + col.width / 2, centerY);
+          }
         } else if (col.key === 'phone') {
           ctx.direction = 'ltr';
           ctx.textAlign = 'center';

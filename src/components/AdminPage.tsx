@@ -34,7 +34,12 @@ import {
   subscribeToAllBookingsForAdmin,
   updateBookingInDb,
 } from '../services/bookingsDb';
-import { exportBookingsToExcel, exportBookingsToPdf } from '../utils/exportBookings';
+import {
+  exportBookingsToExcel,
+  exportBookingsToPdf,
+  formatBookedAtDisplay,
+  sortBookingsByLatest,
+} from '../utils/exportBookings';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -382,9 +387,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   }, [bookings]);
 
   const filteredRegistrations = useMemo(() => {
+    const ordered = sortBookingsByLatest(bookings);
     const raw = toEnglishDigits(listSearchQuery).trim().toLowerCase();
-    if (!raw) return bookings;
-    return bookings.filter(
+    if (!raw) return ordered;
+    return ordered.filter(
       (b) =>
         b.bookingId.includes(raw) ||
         b.attendee.fullName.toLowerCase().includes(raw) ||
@@ -900,6 +906,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           <th className="py-3 px-4 text-start">#</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'الكود' : 'Code'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'الاسم بالكامل' : 'Full Name'}</th>
+                          <th className="py-3 px-4 text-start">{isAr ? 'حجز إمتى' : 'Booked At'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'الموبايل' : 'Phone'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'النوع / شماس' : 'Gender'}</th>
                           <th className="py-3 px-4 text-start">{isAr ? 'السن' : 'Age'}</th>
@@ -931,6 +938,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     {isAr ? 'ملغي' : 'Cancelled'}
                                   </span>
                                 )}
+                              </td>
+                              <td className="py-3 px-4 text-xs font-bold text-[#111113]/75 whitespace-nowrap tabular-nums">
+                                {formatBookedAtDisplay(b.bookedAt, isAr)}
                               </td>
                               <td className="py-3 px-4 font-semibold text-xs tabular-nums">
                                 <div dir="ltr" className="text-start">
@@ -1047,6 +1057,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               ? 'بنت'
                               : 'Female'}{' '}
                             · {b.attendee.age} {isAr ? 'سنة' : 'yrs'} · {b.attendee.area}
+                          </p>
+                          <p className="text-[11px] font-bold text-[#111113]/55 mt-0.5 tabular-nums">
+                            {isAr ? 'حجز:' : 'Booked:'} {formatBookedAtDisplay(b.bookedAt, isAr)}
                           </p>
                         </div>
 
