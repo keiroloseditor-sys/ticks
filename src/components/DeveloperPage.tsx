@@ -757,7 +757,6 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   if (!isAuthenticated) {
     return (
       <DevLoginScreen
-        siteConfig={siteConfig}
         lang={lang}
         expectedPassword={expectedDevPassword}
         onToggleLang={onToggleLang}
