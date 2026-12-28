@@ -76,6 +76,138 @@ async function startServer() {
     res.json({ status: 'ok', database: 'cloud-sql-postgres' });
   });
 
+  // Check whether a zero-personal-number dispatch webhook is configured in server Secrets
+  app.get('/api/dispatch-status', (_req, res) => {
+    const rawUrl = process.env['FREE_BROADCAST_WEBHOOK_URL']?.trim() || '';
+    let webhookConfigured = false;
+    try {
+      if (rawUrl) {
+        const parsed = new URL(rawUrl);
+        webhookConfigured = parsed.protocol === 'https:';
+      }
+    } catch {
+      webhookConfigured = false;
+    }
+    res.json({ webhookConfigured });
+  });
+
+  // Dispatch a single attendee's personalized data to the server-configured HTTPS webhook
+  app.post('/api/dispatch-booking', async (req, res) => {
+    if (req.get('x-requested-with') !== 'XMLHttpRequest') {
+      return res.status(403).json({ ok: false, error: 'Missing required request header.' });
+    }
+
+    const origin = req.get('origin');
+    const host = req.get('host');
+    if (origin && host) {
+      try {
+        const originUrl = new URL(origin);
+        if (originUrl.host !== host) {
+          return res.status(403).json({ ok: false, error: 'Cross-origin dispatch is not allowed.' });
+        }
+      } catch {
+        return res.status(403).json({ ok: false, error: 'Invalid request origin.' });
+      }
+    }
+
+    const rawWebhookUrl = process.env['FREE_BROADCAST_WEBHOOK_URL']?.trim() || '';
+    if (!rawWebhookUrl) {
+      return res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'لم يتم ضبط FREE_BROADCAST_WEBHOOK_URL في إعدادات السيرفر بعد.',
+      });
+    }
+
+    let parsedWebhook: URL;
+    try {
+      parsedWebhook = new URL(rawWebhookUrl);
+    } catch {
+      return res.status(500).json({ ok: false, configured: false, error: 'Configured webhook URL is invalid.' });
+    }
+
+    const hostLower = parsedWebhook.hostname.toLowerCase();
+    const isPrivateOrLocalHost =
+      hostLower === 'localhost' ||
+      hostLower === '127.0.0.1' ||
+      hostLower === '::1' ||
+      hostLower.startsWith('10.') ||
+      hostLower.startsWith('192.168.') ||
+      hostLower.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(hostLower);
+
+    if (parsedWebhook.protocol !== 'https:' || isPrivateOrLocalHost) {
+      return res.status(400).json({
+        ok: false,
+        configured: false,
+        error: 'Webhook URL must use HTTPS on a public host.',
+      });
+    }
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const bookingId = String(body.bookingId ?? '').trim();
+    const fullName = String(body.fullName ?? '').trim().slice(0, 140);
+    const phone = String(body.phone ?? '').trim().slice(0, 30);
+    const area = String(body.area ?? '').trim().slice(0, 100);
+    const bookedAt = String(body.bookedAt ?? '').trim().slice(0, 80);
+    const ticketUrl = String(body.ticketUrl ?? '').trim().slice(0, 300);
+    const message = String(body.message ?? '').trim().slice(0, 2000);
+
+    if (!/^[0-9]{4}$/.test(bookingId) || !fullName || !phone || !message) {
+      return res.status(400).json({
+        ok: false,
+        error: 'بيانات الشخص المطلوب إرسالها غير مكتملة أو غير صالحة.',
+      });
+    }
+
+    if (ticketUrl && !/^https?:\/\/[^\s]+$/i.test(ticketUrl)) {
+      return res.status(400).json({
+        ok: false,
+        error: 'رابط التذكرة غير صالح.',
+      });
+    }
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    const secret = process.env['FREE_BROADCAST_SECRET']?.trim();
+    if (secret) {
+      headers['Authorization'] = `Bearer ${secret}`;
+    }
+
+    try {
+      const upstream = await fetch(parsedWebhook.toString(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          bookingId,
+          fullName,
+          phone,
+          area,
+          bookedAt,
+          ticketUrl,
+          message,
+          dispatchedAt: new Date().toISOString(),
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!upstream.ok) {
+        return res.status(502).json({
+          ok: false,
+          error: `بوابة الإرسال ردّت بحالة ${upstream.status}`,
+        });
+      }
+
+      return res.json({ ok: true });
+    } catch {
+      return res.status(502).json({
+        ok: false,
+        error: 'تعذّر الوصول إلى بوابة الإرسال الآلية في الوقت الحالي.',
+      });
+    }
+  });
+
   // Create booking
   app.post('/api/bookings', async (req, res) => {
     try {

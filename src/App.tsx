@@ -95,12 +95,25 @@ export default function App() {
     );
   };
 
+  const getInitialTicketCode = () => {
+    const params = new URLSearchParams(window.location.search);
+    const raw = (params.get('ticket') || params.get('code') || '').trim();
+    return /^[0-9]{4}$/.test(raw) ? raw : '';
+  };
+
+  const initialTicketCode = getInitialTicketCode();
+  const initialIsAdmin = checkIsAdminRoute();
+  const initialIsScanner = checkIsScannerRoute();
+  const initialIsDev = checkIsDevRoute();
+
   const [activeBookingEvent, setActiveBookingEvent] = useState<EventItem | null>(null);
-  const [isLookupOpen, setIsLookupOpen] = useState(false);
-  const [isAdminOpen, setIsAdminOpen] = useState<boolean>(() => checkIsAdminRoute());
-  const [isScannerOpen, setIsScannerOpen] = useState<boolean>(() => checkIsScannerRoute());
-  const [isDevOpen, setIsDevOpen] = useState<boolean>(() => checkIsDevRoute());
-  const [lookupInitialCode, setLookupInitialCode] = useState('');
+  const [isLookupOpen, setIsLookupOpen] = useState<boolean>(
+    Boolean(initialTicketCode) && !initialIsAdmin && !initialIsScanner && !initialIsDev
+  );
+  const [isAdminOpen, setIsAdminOpen] = useState<boolean>(initialIsAdmin);
+  const [isScannerOpen, setIsScannerOpen] = useState<boolean>(initialIsScanner);
+  const [isDevOpen, setIsDevOpen] = useState<boolean>(initialIsDev);
+  const [lookupInitialCode, setLookupInitialCode] = useState(initialTicketCode);
   const [activeDetailEvent, setActiveDetailEvent] = useState<EventItem | null>(null);
   const [activeTicketPass, setActiveTicketPass] = useState<Booking | null>(null);
   const [isMyBookingsOpen, setIsMyBookingsOpen] = useState(false);
@@ -289,6 +302,17 @@ export default function App() {
             onClose={() => {
               setIsLookupOpen(false);
               setLookupInitialCode('');
+              const params = new URLSearchParams(window.location.search);
+              if (params.has('ticket') || params.has('code')) {
+                params.delete('ticket');
+                params.delete('code');
+                const qs = params.toString();
+                window.history.replaceState(
+                  null,
+                  '',
+                  `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`
+                );
+              }
             }}
             lang={lang}
             siteConfig={siteConfig}
