@@ -716,6 +716,7 @@ export const SmartHelpChatbot: React.FC<SmartHelpChatbotProps> = ({
         ctx: eventContextPayload,
         pendingDraft: pendingBookingDraft,
         savedBookingsCount,
+        history: messages.slice(-8).map((m) => ({ role: m.role, text: m.rawText })),
       });
 
       if (controller.signal.aborted) {

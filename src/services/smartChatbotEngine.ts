@@ -48,6 +48,11 @@ export interface EngineSource {
   title?: string;
 }
 
+export interface ConversationTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface EngineResult {
   replyText: string;
   actions: EngineToolAction[];
@@ -76,15 +81,25 @@ function normalizeArabic(input: string): string {
 // Safe recursive-descent arithmetic evaluator (zero eval / Function)
 function tryEvaluateMath(rawInput: string): number | null {
   const normalized = toWesternDigits(rawInput)
-    .replace(/[×xX]/g, '*')
+    .replace(/[×xXفي]/g, (m) => (m === 'في' ? '*' : '*'))
     .replace(/[÷]/g, '/')
+    .replace(/\bعلى\b/g, '/')
+    .replace(/\bزائد\b/g, '+')
+    .replace(/\bناقص\b/g, '-')
     .replace(/[,،]/g, '');
 
-  const match = normalized.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?(?:\s*[-+*/]\s*\(?\s*[0-9]+(?:\.[0-9]+)?\s*\)?)+)(?:\s|$|\?)/);
+  // Check square root
+  const sqrtMatch = normalized.match(/(?:جذر|sqrt)\s*\(?\s*([0-9]+(?:\.[0-9]+)?)\s*\)?/i);
+  if (sqrtMatch) {
+    const val = Math.sqrt(Number(sqrtMatch[1]));
+    return Number.isInteger(val) ? val : Number(val.toFixed(4));
+  }
+
+  const match = normalized.match(/(?:^|\s)([0-9]+(?:\.[0-9]+)?(?:\s*[-+*/]\s*\(?\s*[0-9]+(?:\.[0-9]+)?\s*\)?)+)(?:\s|$|\?|؟)/);
   const exprSource = match ? match[1] : /^[0-9+\-*/().\s]+$/.test(normalized.trim()) ? normalized.trim() : '';
   if (!exprSource || !/[+\-*/]/.test(exprSource)) return null;
 
-  const tokens = exprSource.replace(/\s+/g, '').match(/\d+(?:\.\d+)?|[+\-*/()]/g);
+  const tokens = exprSource.replace(/\s+/g, '').match(/\d+(?:\.\d+)?|[+\-*/()]/);
   if (!tokens || tokens.join('') !== exprSource.replace(/\s+/g, '')) return null;
 
   let pos = 0;
@@ -135,18 +150,46 @@ function tryEvaluateMath(rawInput: string): number | null {
   }
 }
 
+function tryConvertUnits(rawInput: string, isAr: boolean): string | null {
+  const norm = normalizeArabic(rawInput);
+  const match = norm.match(/(\d+(?:\.\d+)?)\s*(كم|كيلو|كيلومتر|متر|سم|سنتي|ساعة|ساعات|دقيقه|دقائق|كجم|جرام|درجه|فهرنهايت|km|m|cm|kg|g|c|f)\b/i);
+  if (!match) return null;
+  const val = Number(match[1]);
+  const unit = match[2];
+  if (!Number.isFinite(val)) return null;
+
+  if (/^(كم|كيلو|كيلومتر|km)$/i.test(unit) && /(متر|ميل|m|mile)/i.test(norm)) {
+    const meters = val * 1000;
+    const miles = (val * 0.621371).toFixed(2);
+    return isAr
+      ? `**${val} كيلومتر** تساوي **${meters.toLocaleString()} متر** أو حوالي **${miles} ميل**.`
+      : `**${val} km** equals **${meters.toLocaleString()} meters** or **${miles} miles**.`;
+  }
+  if (/^(متر|m)$/i.test(unit) && /(سم|سنتي|cm|كيلو|km)/i.test(norm)) {
+    const cm = val * 100;
+    return isAr ? `**${val} متر** تساوي **${cm} سم**.` : `**${val} m** equals **${cm} cm**.`;
+  }
+  if (/^(سم|سنتي|cm)$/i.test(unit) && /(متر|m)/i.test(norm)) {
+    return isAr ? `**${val} سم** تساوي **${val / 100} متر**.` : `**${val} cm** equals **${val / 100} m**.`;
+  }
+  if (/^(كجم|كيلو|kg)$/i.test(unit) && /(جرام|g|باوند|رطل)/i.test(norm)) {
+    return isAr
+      ? `**${val} كجم** تساوي **${(val * 1000).toLocaleString()} جرام** (حوالي **${(val * 2.20462).toFixed(2)} رطل**).`
+      : `**${val} kg** = **${(val * 1000).toLocaleString()} g** (~**${(val * 2.20462).toFixed(2)} lbs**).`;
+  }
+  return null;
+}
+
 function extractBookingFields(raw: string, existing: PendingBookingDraft | null): PendingBookingDraft {
   const draft: PendingBookingDraft = { ...(existing || {}) };
   const text = toWesternDigits(raw);
   const norm = normalizeArabic(raw);
 
-  // Phone (Egyptian mobile 01x...)
   const phoneMatch = text.match(/(?:\+?2)?(01[0125][0-9]{8})/);
   if (phoneMatch) {
     draft.phone = phoneMatch[1];
   }
 
-  // Age
   const ageExplicit =
     norm.match(/(?:سن[يه]?|عمر[يه]?|age)\s*:?\s*(\d{2})\b/) ||
     norm.match(/\b(\d{2})\s*(?:سنه|عام|years?)\b/);
@@ -155,14 +198,12 @@ function extractBookingFields(raw: string, existing: PendingBookingDraft | null)
     if (num >= 10 && num <= 90) draft.age = String(num);
   }
 
-  // Status type (avoid ASCII \b around Arabic letters)
   if (/(?:^|\s)(خريج|خريجه|متخرج|متخرجه|موظف|موظفه|مهندس|دكتور|شغال|graduate|alumni)(?=\s|$)/i.test(norm)) {
     draft.statusType = 'graduate';
   } else if (/(?:^|\s)(طالب|طالبه|جامعي|جامعيه|كليه|ثانوي|student|college)(?=\s|$)/i.test(norm)) {
     draft.statusType = 'student';
   }
 
-  // Gender & Deacon
   if (/(?:^|\s)(بنت|انثي|انسه|سيده|طالبه|خريجه|اسمها|female|girl)(?=\s|$)/i.test(norm)) {
     draft.gender = 'female';
     draft.isDeacon = false;
@@ -174,7 +215,6 @@ function extractBookingFields(raw: string, existing: PendingBookingDraft | null)
     draft.isDeacon = true;
   }
 
-  // Area match
   for (const area of AREA_OPTIONS) {
     const nArea = normalizeArabic(area.value);
     if (norm.includes(nArea)) {
@@ -196,7 +236,6 @@ function extractBookingFields(raw: string, existing: PendingBookingDraft | null)
     }
   }
 
-  // Name extraction
   const nameMatch =
     raw.match(/(?:اسمي|الاسم|باسم|اسم)\s*[:：]?\s*([\p{L}\s]{3,45}?)(?=\s+(?:رقم|تليفون|موبايل|هاتف|من\s|سن|عمر|طالب|خريج|شاب|بنت|ولد|01)|\s*$|[،,])/u) ||
     raw.match(/(?:name is|name|for)\s+([a-zA-Z\s]{3,45}?)(?=\s+(?:phone|age|from|01)|\s*$|[,.])/i);
@@ -206,7 +245,6 @@ function extractBookingFields(raw: string, existing: PendingBookingDraft | null)
       draft.fullName = cleaned;
     }
   } else if (existing && !draft.fullName) {
-    // If user is replying during booking wizard with a plain 2-3 word name
     const stripped = raw
       .replace(/01[0125][0-9]{8}/g, '')
       .replace(/\b\d{2}\b/g, '')
@@ -235,7 +273,6 @@ const KNOWN_SITES: Array<{ keywords: RegExp; url: string; labelAr: string; label
   { keywords: /(نون|noon)/i, url: 'https://www.noon.com/egypt-ar', labelAr: 'نون مصر', labelEn: 'Noon Egypt' },
   { keywords: /(سكك حديد|القطارات|قطار|railway)/i, url: 'https://obs.enr.gov.eg', labelAr: 'سكك حديد مصر', labelEn: 'Egypt Railways' },
   { keywords: /(مصر للطيران|egyptair)/i, url: 'https://www.egyptair.com', labelAr: 'مصر للطيران', labelEn: 'EgyptAir' },
-  { keywords: /(تذكرتي|tazkarti)/i, url: 'https://www.tazkarti.com', labelAr: 'موقع تذكرتي', labelEn: 'Tazkarti' },
 ];
 
 async function fetchLiveWeather(cityQuery: string, isAr: boolean): Promise<string | null> {
@@ -247,13 +284,13 @@ async function fetchLiveWeather(cityQuery: string, isAr: boolean): Promise<strin
     );
     if (!geoRes.ok) return null;
     const geoJson = (await geoRes.json()) as {
-      results?: Array<{ name: string; country?: string; latitude: number; longitude: number }>;
+      results?: Array<{ name: string; latitude: number; longitude: number }>;
     };
     const place = geoJson.results?.[0];
     if (!place) return null;
 
     const wRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1`,
       { signal: AbortSignal.timeout(4500) }
     );
     if (!wRes.ok) return null;
@@ -270,9 +307,9 @@ async function fetchLiveWeather(cityQuery: string, isAr: boolean): Promise<strin
     const lo = wJson.daily?.temperature_2m_min?.[0];
 
     if (isAr) {
-      return `**حالة الطقس الآن في ${place.name}**\n- درجة الحرارة الحالية: **${temp}° مئوية**${hi !== undefined && lo !== undefined ? ` (العظمى ${Math.round(hi)}° / الصغرى ${Math.round(lo)}°)` : ''}\n- نسبة الرطوبة: **${humidity}%**\n- سرعة الرياح: **${wind} كم/س**`;
+      return `**حالة الطقس الآن في ${place.name}:**\n- درجة الحرارة: **${temp}° مئوية**${hi !== undefined && lo !== undefined ? ` (العظمى ${Math.round(hi)}° / الصغرى ${Math.round(lo)}°)` : ''}\n- الرطوبة: **${humidity}%**\n- سرعة الرياح: **${wind} كم/س**`;
     }
-    return `**Live Weather in ${place.name}**\n- Current temperature: **${temp}°C**${hi !== undefined && lo !== undefined ? ` (High ${Math.round(hi)}° / Low ${Math.round(lo)}°)` : ''}\n- Humidity: **${humidity}%**\n- Wind speed: **${wind} km/h**`;
+    return `**Live Weather in ${place.name}:**\n- Temperature: **${temp}°C**${hi !== undefined && lo !== undefined ? ` (High ${Math.round(hi)}° / Low ${Math.round(lo)}°)` : ''}\n- Humidity: **${humidity}%**\n- Wind: **${wind} km/h**`;
   } catch {
     return null;
   }
@@ -289,30 +326,35 @@ async function fetchLiveCurrency(amount: number, fromCode: string, toCode: strin
     if (!rate) return null;
     const converted = (amount * rate).toFixed(2);
     if (isAr) {
-      return `**سعر الصرف المباشر**\n- **${amount} ${fromCode}** ≈ **${converted} ${toCode}** (بسعر **1 ${fromCode} = ${rate.toFixed(2)} ${toCode}**).`;
+      return `**سعر الصرف الآن:**\n- **${amount} ${fromCode}** = **${converted} ${toCode}** (بسعر **1 ${fromCode} = ${rate.toFixed(2)} ${toCode}**).`;
     }
-    return `**Live Exchange Rate**\n- **${amount} ${fromCode}** ≈ **${converted} ${toCode}** (**1 ${fromCode} = ${rate.toFixed(2)} ${toCode}**).`;
+    return `**Live Exchange Rate:**\n- **${amount} ${fromCode}** = **${converted} ${toCode}** (**1 ${fromCode} = ${rate.toFixed(2)} ${toCode}**).`;
   } catch {
     return null;
   }
 }
 
-async function fetchWikipediaAnswer(
-  queryRaw: string,
+// Strict Wikipedia lookup: ONLY triggered by explicit encyclopedic questions AND checks title relevance so zero random news ever appears!
+async function fetchStrictWikipediaAnswer(
+  topicRaw: string,
   preferArabic: boolean
 ): Promise<{ text: string; source: EngineSource } | null> {
-  const cleanSearch = queryRaw
-    .replace(/^(من هو|من هي|من هم|ما هو|ما هي|ما معنى|يعني ايه|احكيلي عن|قولي عن|معلومات عن|عايز اعرف عن|حدثني عن|بحث عن|who is|what is|what are|tell me about|explain)\s+/i, '')
+  const cleanSearch = topicRaw
+    .replace(/^(من هو|من هي|من هم|ما هو|ما هي|ما معنى|يعني ايه|احكيلي عن|قولي معلومات عن|معلومات عن|تاريخ|تعريف|who is|what is|what are|define|history of)\s+/i, '')
     .replace(/[؟?!.،]/g, '')
     .trim();
   if (!cleanSearch || cleanSearch.length < 2) return null;
 
-  const langsToTry = preferArabic ? ['ar', 'en'] : ['en', 'ar'];
+  const queryWords = normalizeArabic(cleanSearch)
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  if (queryWords.length === 0) return null;
 
+  const langsToTry = preferArabic ? ['ar', 'en'] : ['en', 'ar'];
   for (const wikiLang of langsToTry) {
     try {
       const searchUrl = `https://${wikiLang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanSearch)}&utf8=1&format=json&origin=*&srlimit=1`;
-      const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(4500) });
+      const sRes = await fetch(searchUrl, { signal: AbortSignal.timeout(3500) });
       if (!sRes.ok) continue;
       const sJson = (await sRes.json()) as {
         query?: { search?: Array<{ title: string }> };
@@ -320,23 +362,27 @@ async function fetchWikipediaAnswer(
       const title = sJson.query?.search?.[0]?.title;
       if (!title) continue;
 
+      const normTitle = normalizeArabic(title);
+      const hasRelevantMatch = queryWords.some((qw) => normTitle.includes(qw));
+      if (!hasRelevantMatch) continue;
+
       const summaryUrl = `https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
-      const sumRes = await fetch(summaryUrl, { signal: AbortSignal.timeout(4500) });
+      const sumRes = await fetch(summaryUrl, { signal: AbortSignal.timeout(3500) });
       if (!sumRes.ok) continue;
       const sumJson = (await sumRes.json()) as {
         title?: string;
         extract?: string;
+        type?: string;
         content_urls?: { desktop?: { page?: string } };
       };
-      if (!sumJson.extract) continue;
+      if (!sumJson.extract || sumJson.type === 'disambiguation') continue;
 
       const pageUrl =
         sumJson.content_urls?.desktop?.page ||
         `https://${wikiLang}.wikipedia.org/wiki/${encodeURIComponent(title)}`;
 
-      const cleanExtract = sumJson.extract.length > 480
-        ? `${sumJson.extract.slice(0, 470).trim()}...`
-        : sumJson.extract;
+      const cleanExtract =
+        sumJson.extract.length > 460 ? `${sumJson.extract.slice(0, 450).trim()}...` : sumJson.extract;
 
       return {
         text: `**${sumJson.title || title}**\n${cleanExtract}`,
@@ -358,29 +404,103 @@ export async function runKeyFreeSmartAssistant(params: {
   ctx: SmartEventContext;
   pendingDraft: PendingBookingDraft | null;
   savedBookingsCount: number;
+  history?: ConversationTurn[];
 }): Promise<EngineResult> {
-  const { message, lang, ctx, pendingDraft, savedBookingsCount } = params;
+  const { message, lang, ctx, pendingDraft, savedBookingsCount, history = [] } = params;
   const isAr = lang === 'ar';
   const raw = message.trim();
   const norm = normalizeArabic(raw);
   const western = toWesternDigits(raw);
 
-  // 1. Check for 4-digit ticket lookup code
+  const lastAssistantText = normalizeArabic(
+    [...history].reverse().find((h) => h.role === 'assistant')?.text || ''
+  );
+
+  // 1. Identity / Meta-questions about the Chatbot itself or developer
+  if (/(انت مين|مين انت|مين عملك|مين صممك|مين مطورك|بتعمل ايه|قدراتك|تقدر تساعدني في ايه|who are you|what can you do|who made you)/i.test(norm)) {
+    return {
+      replyText: isAr
+        ? `أنا **Chatbot**، المساعد الشخصي لموقع **${ctx.eventTitle}** (تطوير وتصميم **كيرلس صفوت**).\n\nتقدر تطلب مني مباشرة:\n- **احجزلك تذكرة** في الحفلة هنا فوراً أو تستعلم عن أي تذكرة بكودها.\n- **أفتحلك تطبيق الهاتف** أو الواتساب أو أي موقع خارجي زي يوتيوب وجوجل.\n- **أجاوبك بدقة** عن تفاصيل ومكان الحفلة والفقرات، حسابات ورياضيات، تحويل وحدات، الطقس، وأسعار العملات.`
+        : `I am **Chatbot**, your personal assistant for **${ctx.eventTitle}** (designed by **Kirollos Safwat**).\n\nI can:\n- **Book your free ticket** directly or look up any 4-digit ticket code.\n- **Launch your Phone app**, WhatsApp, or external websites.\n- **Answer directly** about event details, math, unit conversions, weather, and live exchange rates.`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // 2. Abort booking wizard if user changes their mind
+  if (pendingDraft && /(لغ|مش عايز احجز|سيبك|تراجع|لا شكرا|cancel|nevermind|stop)/i.test(norm)) {
+    return {
+      replyText: isAr
+        ? 'ولا يهمك، وقفت خطوة الحجز! لو احتجت تحجز أو تسأل عن أي حاجة تانية أنا موجود.'
+        : 'No problem, I paused the booking! Let me know whenever you want help with anything else.',
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // 3. Conversational Follow-ups using context from the previous turn!
+  const isShortFollowUp = norm.split(/\s+/).length <= 4;
+  if (isShortFollowUp) {
+    if (/^(طيب |طب )?(فين|المكان|العنوان|اروح ازاي|فين بالضبط)/i.test(norm)) {
+      return {
+        replyText: isAr
+          ? `المكان في **${ctx.venueShort}** — **${ctx.venueFull}**.\nتقدر تركب مترو **فيصل** أو **الجيزة** (الخط الثاني) ومنه مواصلة مباشرة لشارع العشرين، أو تفتح اللوكيشن على الخريطة من هنا:`
+          : `It takes place at **${ctx.venueShort}** — **${ctx.venueFull}**. Tap below to open directions:`,
+        actions: [{ name: 'navigateSiteSection', args: { target: 'maps' } }],
+        sources: [],
+        nextDraft: pendingDraft,
+      };
+    }
+    if (/^(طيب |طب )?(امتي|الساعه كام|ميعاد|يوم ايه)/i.test(norm)) {
+      return {
+        replyText: isAr
+          ? `الموعد يوم **${ctx.eventDate}** الساعة **${ctx.eventTime}** (${ctx.doorsTime}).`
+          : `It is on **${ctx.eventDate}** at **${ctx.eventTime}** (${ctx.doorsTime}).`,
+        actions: [],
+        sources: [],
+        nextDraft: pendingDraft,
+      };
+    }
+    if (/^(طيب |طب )?(بكام|مجاني|السعر|فلوس)/i.test(norm)) {
+      return {
+        replyText: isAr
+          ? `الدخول **${ctx.admission}** — مفيش أي رسوم خالص، كل اللي بتحتاجه بس تحجز تذكرتك المجانية وتاخد كود الدخول.`
+          : `Entry is **${ctx.admission}** — completely free! You just need a free reservation code.`,
+        actions: ctx.isBookingOpen && !ctx.isCapacityFull ? [{ name: 'navigateSiteSection', args: { target: 'book_now' } }] : [],
+        sources: [],
+        nextDraft: pendingDraft,
+      };
+    }
+    if (/^(اه|ايوه|تمام|ماشي|يلا|اوكي|اوك|ok|yes|yeah)$/i.test(norm) && /احجز|تذكره|حجز/.test(lastAssistantText)) {
+      return {
+        replyText: isAr
+          ? `يلا بينا! ابعتلي اسمك ورقم موبايلك والمنطقة والسن والنوع (طالب ولا خريج) وأنا أسجللك التذكرة فوراً، أو افتح نموذج الحجز من هنا:`
+          : `Let's do it! Send your name, phone, area, age, and status (student/graduate), or open the quick booking form below:`,
+        actions: [{ name: 'navigateSiteSection', args: { target: 'book_now' } }],
+        sources: [],
+        nextDraft: pendingDraft || {},
+      };
+    }
+  }
+
+  // 4. 4-digit ticket lookup code
   const ticketKeyword = /(تذكر[ته]?|كود|حجز|استعلام|ticket|code|lookup|check)/i.test(norm);
   const fourDigitMatch = western.match(/\b([0-9]{4})\b/);
   if (fourDigitMatch && (ticketKeyword || western.trim() === fourDigitMatch[1])) {
     const code = fourDigitMatch[1];
     return {
       replyText: isAr
-        ? `جاري فحص التذكرة رقم **#${code}** من قاعدة البيانات وعرض تفاصيلها حالاً:`
-        : `Checking ticket **#${code}** in the database now:`,
+        ? `حاضر، هفحصلك التذكرة رقم **#${code}** دلوقتي من قاعدة البيانات:`
+        : `Checking ticket **#${code}** right now:`,
       actions: [{ name: 'lookupBookingTicket', args: { code } }],
       sources: [],
       nextDraft: null,
     };
   }
 
-  // 2. Device communication commands (Phone Dialer, WhatsApp, SMS, Email)
+  // 5. Device communication commands (Phone Dialer, WhatsApp, SMS, Email)
   const phoneNumMatch = western.match(/(?:\+?2)?(01[0125][0-9]{8}|\+?[0-9]{7,14})/);
   const emailMatch = raw.match(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/);
 
@@ -389,11 +509,11 @@ export async function runKeyFreeSmartAssistant(params: {
     return {
       replyText: isAr
         ? targetNum
-          ? `جهزتلك زر الاتصال المباشر بالرقم **${targetNum}**، اضغط عليه لفتح تطبيق الهاتف فوراً:`
-          : `جهزتلك زر فتح **برنامج الهاتف** على جهازك، اضغط على الزر أدناه وهيفتح معاك فوراً:`
+          ? `تقدر تتصل بالرقم **${targetNum}** بضغطة واحدة من الزر أدناه (هيفتح تطبيق الهاتف على جهازك فوراً):`
+          : `جهزتلك زر فتح **برنامج الهاتف** على جهازك، اضغط عليه وهيفتحلك لوحة الاتصال مباشرة:`
         : targetNum
-        ? `Ready to call **${targetNum}** — tap below to open your Phone app:`
-        : `Tap below to open your device's **Phone Dialer** right away:`,
+        ? `Tap below to call **${targetNum}** from your Phone app:`
+        : `Tap below to open your device's **Phone Dialer**:`,
       actions: [
         {
           name: 'openDeviceCommunication',
@@ -419,8 +539,8 @@ export async function runKeyFreeSmartAssistant(params: {
     const targetNum = phoneNumMatch?.[1] || '';
     return {
       replyText: isAr
-        ? `جهزتلك رابط فتح **واتساب** مباشرة، اضغط على الزر أدناه:`
-        : `Here is your direct **WhatsApp** launch button:`,
+        ? `اضغط على الزر أدناه لفتح **واتساب** مباشرة:`
+        : `Tap below to open **WhatsApp** directly:`,
       actions: [
         {
           name: 'openDeviceCommunication',
@@ -440,8 +560,8 @@ export async function runKeyFreeSmartAssistant(params: {
     const targetEmail = emailMatch?.[1] || '';
     return {
       replyText: isAr
-        ? `جهزتلك زر فتح **البريد الإلكتروني** مباشرة، اضغط أدناه:`
-        : `Tap below to launch your **Email** app:`,
+        ? `تقدر تفتح تطبيق **البريد الإلكتروني** مباشرة من الزر ده:`
+        : `Tap below to open your **Email** client:`,
       actions: [
         {
           name: 'openDeviceCommunication',
@@ -457,25 +577,25 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  // 3. Language switching
-  if (/(غير اللغ[هة].*انجليزي|حول.*انجليزي|english|switch to english)/i.test(norm)) {
+  // 6. Language switching
+  if (/(غير اللغ[هة].*انجليزي|حول.*انجليزي|حول اللغه انجليزي|switch to english)/i.test(norm)) {
     return {
-      replyText: 'Sure! I switched the website language to **English** right away.',
+      replyText: 'Done! I switched the website language to **English**.',
       actions: [{ name: 'navigateSiteSection', args: { target: 'lang_en' } }],
       sources: [],
       nextDraft: pendingDraft,
     };
   }
-  if (/(غير اللغ[هة].*عربي|حول.*عربي|بالعربي|switch to arabic)/i.test(norm)) {
+  if (/(غير اللغ[هة].*عربي|حول.*عربي|حول اللغه عربي|switch to arabic)/i.test(norm)) {
     return {
-      replyText: 'تمام! حولتلك لغة الموقع إلى **العربية** فوراً.',
+      replyText: 'تمام! حولت لغة الموقع إلى **العربية** فوراً.',
       actions: [{ name: 'navigateSiteSection', args: { target: 'lang_ar' } }],
       sources: [],
       nextDraft: pendingDraft,
     };
   }
 
-  // 4. External Websites & Search Launcher
+  // 7. Explicit Website / Search Requests
   const directDomainMatch = raw.match(/\b((?:https?:\/\/)?(?:www\.)?[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(?:\/[^\s]*)?)\b/);
   if (directDomainMatch && !emailMatch) {
     const url = directDomainMatch[1].startsWith('http')
@@ -483,15 +603,15 @@ export async function runKeyFreeSmartAssistant(params: {
       : `https://${directDomainMatch[1]}`;
     return {
       replyText: isAr
-        ? `أمرك! جهزتلك رابط فتح الموقع مباشرة في علامة تبويب جديدة:`
-        : `Here is your direct link to open the website:`,
+        ? `جهزتلك رابط فتح **${directDomainMatch[1]}** مباشرة:`
+        : `Here is your direct link to open **${directDomainMatch[1]}**:`,
       actions: [
         {
           name: 'openExternalWebsite',
           args: {
             url,
             label: directDomainMatch[1].replace(/^https?:\/\//, ''),
-            description: isAr ? 'اضغط لفتح الموقع مباشرة' : 'Click to open website',
+            description: isAr ? 'فتح الموقع في علامة تبويب جديدة' : 'Open in a new tab',
           },
         },
       ],
@@ -500,14 +620,11 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  // YouTube / Google explicit search intent
   const ytSearchMatch = raw.match(/(?:يوتيوب|youtube).*?(?:عن|على|دور على|ابحث عن|ترنيم[هة]|فيديو|اغني[هة]|for|search)\s+(.+)$/i);
   if (ytSearchMatch?.[1]) {
     const q = ytSearchMatch[1].trim();
     return {
-      replyText: isAr
-        ? `جهزتلك بحث مباشر على **يوتيوب** عن: **${q}**`
-        : `Ready to search **YouTube** for: **${q}**`,
+      replyText: isAr ? `جهزتلك بحث مباشر على **يوتيوب** عن **${q}**:` : `Direct **YouTube** search for **${q}**:`,
       actions: [
         {
           name: 'openExternalWebsite',
@@ -523,34 +640,12 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  const googleSearchMatch = raw.match(/(?:دور|ابحث|سرش|جوجل|google|search)(?:\s+(?:في|على|on)\s+(?:جوجل|google))?\s+(?:عن|على|for|about)?\s*(.+)$/i);
-  if (/(افتح جوجل|ابحث في جوجل|دور في جوجل|google search)/i.test(norm) && googleSearchMatch?.[1]) {
-    const q = googleSearchMatch[1].trim();
-    return {
-      replyText: isAr
-        ? `جهزتلك نتائج بحث **جوجل** عن **${q}** مباشرة:`
-        : `Here is your **Google Search** shortcut for **${q}**:`,
-      actions: [
-        {
-          name: 'openExternalWebsite',
-          args: {
-            url: `https://www.google.com/search?q=${encodeURIComponent(q)}`,
-            label: isAr ? `بحث جوجل: ${q}` : `Google: ${q}`,
-            description: 'google.com',
-          },
-        },
-      ],
-      sources: [],
-      nextDraft: pendingDraft,
-    };
-  }
-
   for (const site of KNOWN_SITES) {
     if (site.keywords.test(norm) && /(افتح|خش|ادخل|روح|موقع|لينك|رابط|عايز|open|go to|visit|launch)/i.test(norm)) {
       return {
         replyText: isAr
-          ? `أمرك! اضغط على الكارت أدناه لفتح **${site.labelAr}** فوراً:`
-          : `Tap below to open **${site.labelEn}** right away:`,
+          ? `اتفضل رابط فتح **${site.labelAr}** مباشرة:`
+          : `Tap below to open **${site.labelEn}**:`,
         actions: [
           {
             name: 'openExternalWebsite',
@@ -567,7 +662,6 @@ export async function runKeyFreeSmartAssistant(params: {
     }
   }
 
-  // Generic "افتح موقع كذا" or "خش على كذا"
   const openSitePhrase = raw.match(/(?:افتح\s+لي|افتحلي|افتح|خش\s+على|ادخل\s+على|open\s+website|open\s+site)\s+(?:موقع\s+)?(.+)$/i);
   if (
     openSitePhrase?.[1] &&
@@ -576,8 +670,8 @@ export async function runKeyFreeSmartAssistant(params: {
     const targetName = openSitePhrase[1].trim();
     return {
       replyText: isAr
-        ? `جهزتلك رابط سريع للوصول إلى **${targetName}** مباشرة (ملاحظة: لأمانك المتصفح لا يتحكم تلقائياً بحسابات مواقع خارجية نيابة عنك، لكن تقدر تفتحه بضغطة واحدة):`
-        : `Here is a quick link to reach **${targetName}** (for security, browsers don't automate third-party accounts, so tap to open directly):`,
+        ? `جهزتلك رابط سريع للوصول إلى **${targetName}**:`
+        : `Here is your quick link to reach **${targetName}**:`,
       actions: [
         {
           name: 'openExternalWebsite',
@@ -593,29 +687,27 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  // 5. Conversational & Direct In-Chat Booking Wizard (Firestore!)
+  // 8. Conversational & Direct In-Chat Booking Wizard (Firestore)
   const wantsToBook =
     /(احجز|حجز|تذكره جديده|عايز احجز|سجلني|سجل لي|book|reserve|register)/i.test(norm) &&
     !/(عد[لإ]|لغي|الغي|استعلام|نسيت|كود|حجوزاتي|edit|cancel|lookup|my)/i.test(norm);
 
   if (wantsToBook || pendingDraft) {
-    // Allow cancelling the booking wizard if user changes topic completely to math/weather/wikipedia
-    const explicitlyAbortDraft =
+    const changedTopic =
       !wantsToBook &&
       pendingDraft &&
-      (/(الطقس|الجو|الدولار|من هو|ما هو|افتح|كود|البرنامج|الميعاد|المكان|خرائط)/i.test(norm) ||
-        tryEvaluateMath(raw) !== null);
+      (/(الطقس|الجو|الدولار|من هو|ما هو|افتح|كود|البرنامج|الميعاد|المكان|خرائط|حساب|سنه|مواليد|كم|كام|اكتب|باسورد|عامل ايه|ازيك)/i.test(norm) ||
+        tryEvaluateMath(raw) !== null ||
+        tryConvertUnits(raw, isAr) !== null);
 
-    if (!explicitlyAbortDraft) {
+    if (!changedTopic) {
       if (!ctx.isBookingOpen || ctx.isCapacityFull) {
         return {
           replyText: isAr
             ? ctx.isCapacityFull
-              ? `للأسف العدد اكتمل بالكامل في **${ctx.eventTitle}** (${ctx.bookedCount} حجز) والحجز اتقفل حالياً.`
-              : `الحجز في **${ctx.eventTitle}** مغلق حالياً من قِبل الإدارة.`
-            : ctx.isCapacityFull
-            ? `Unfortunately **${ctx.eventTitle}** has reached full capacity.`
-            : `Booking for **${ctx.eventTitle}** is currently closed.`,
+              ? `للأسف العدد اكتمل بالكامل في **${ctx.eventTitle}** (${ctx.bookedCount} حجز) والحجز مقفول حالياً.`
+              : `الحجز في **${ctx.eventTitle}** مقفول حالياً من قِبل الإدارة.`
+            : `Booking for **${ctx.eventTitle}** is currently closed or full.`,
           actions: [],
           sources: [],
           nextDraft: null,
@@ -625,9 +717,8 @@ export async function runKeyFreeSmartAssistant(params: {
       const updatedDraft = extractBookingFields(raw, pendingDraft);
       const hasName = Boolean(updatedDraft.fullName && updatedDraft.fullName.length >= 2);
       const hasPhone = Boolean(updatedDraft.phone);
-      const hasEnoughInfo = hasName && hasPhone;
 
-      if (hasEnoughInfo) {
+      if (hasName && hasPhone) {
         const finalArea = updatedDraft.area || AREA_OPTIONS[0].value;
         const finalGender = updatedDraft.gender || 'male';
         const finalAge = updatedDraft.age || '20';
@@ -635,8 +726,8 @@ export async function runKeyFreeSmartAssistant(params: {
 
         return {
           replyText: isAr
-            ? `ممتاز! جاري تسجيل حجزك الآن في قاعدة البيانات باسم **${updatedDraft.fullName}**... هيظهرلك كارت التذكرة بالكود والـ QR حالاً:`
-            : `Awesome! Creating your booking now for **${updatedDraft.fullName}** — your ticket code & QR will appear below:`,
+            ? `تمام يا **${updatedDraft.fullName}**! بسجّلك التذكرة الآن في قاعدة البيانات، وهيظهرلك كارت التذكرة بالكود والـ QR حالاً:`
+            : `Got it **${updatedDraft.fullName}**! Issuing your ticket right now:`,
           actions: [
             {
               name: 'bookEventTicket',
@@ -657,17 +748,16 @@ export async function runKeyFreeSmartAssistant(params: {
         };
       }
 
-      // Ask smartly for missing info + offer direct modal button
       const missing: string[] = [];
       if (!hasName) missing.push(isAr ? 'الاسم بالكامل' : 'Full name');
       if (!hasPhone) missing.push(isAr ? 'رقم الموبايل (01xxxxxxxxx)' : 'Mobile number');
-      if (!updatedDraft.area) missing.push(isAr ? 'المنطقة (زي العشرين / الملكة / أبو زيد)' : 'Residential area');
+      if (!updatedDraft.area) missing.push(isAr ? 'المنطقة' : 'Area');
       if (!updatedDraft.age) missing.push(isAr ? 'السن' : 'Age');
 
       return {
         replyText: isAr
-          ? `أقدر أحجزلك التذكرة المجانية هنا فوراً! اكتبلي في رسالة واحدة:\n- ${missing.join('\n- ')}\nأو اضغط على الزر أدناه لفتح صفحة الحجز مباشرة:`
-          : `I can book your free ticket right here! Just send me:\n- ${missing.join('\n- ')}\nOr tap below to open the booking form:`,
+          ? `${hasName ? `تمام يا **${updatedDraft.fullName}**، ` : ''}عشان أكمّلك الحجز فوراً هنا ابعتلي:\n- ${missing.join('\n- ')}\nأو اضغط على الزر أدناه لفتح صفحة الحجز:`
+          : `To finish your ticket here, send:\n- ${missing.join('\n- ')}\nOr open the booking form:`,
         actions: [{ name: 'navigateSiteSection', args: { target: 'book_now' } }],
         sources: [],
         nextDraft: updatedDraft,
@@ -675,12 +765,41 @@ export async function runKeyFreeSmartAssistant(params: {
     }
   }
 
-  // 6. Site Navigation (Program, Lookup, My Bookings, Maps)
-  if (/(كود التعريف|استعلام|نسيت الكود|عدل.*تذكر|الغي.*تذكر|تعديل البيانات|lookup|manage ticket|edit booking)/i.test(norm)) {
+  // 9. Smart Event FAQs (Companions, Edit/Cancel, Lost Code, Directions, Deacon, Target Audience, Capacity)
+  if (
+    /(اجيب صحاب|معايا صحاب|صاحبي|احجز لحد تاني|اكتر من تذكره|تذكرتين|اتنين|اسره|friend|someone else|multiple)/i.test(norm) &&
+    !/(اكتب|رساله|دعوه|تهنئه|معايده|invitation|write)/i.test(norm)
+  ) {
     return {
       replyText: isAr
-        ? `تقدر تشوف تذكرتك أو تعدّل بياناتها أو تلغيها من صفحة **كود التعريف** (ولو معاك الكود المكوّن من 4 أرقام ابعتهولي هنا وأنا أفتحهولك فوراً):`
-        : `You can view, edit, or print your ticket anytime via **Ticket Lookup** (or send your 4-digit code right here):`,
+        ? `أيوه طبعاً! تقدر تحجز لصاحبك أو لأي شخص معاك، بس لازم لكل فرد **تذكرة منفصلة** باسمه ورقمه عشان كل واحد ياخد كود مكوّن من 4 أرقام و QR للدخول. تحب تحجزله دلوقتي؟`
+        : `Yes! You can reserve for friends too — just create one separate free ticket per person so each gets a unique 4-digit code & QR pass.`,
+      actions: ctx.isBookingOpen && !ctx.isCapacityFull ? [{ name: 'navigateSiteSection', args: { target: 'book_now' } }] : [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  if (/(كود التعريف|استعلام|نسيت الكود|الكود ضاع|عدل.*تذكر|تعديل|الغي.*تذكر|الغاء|lookup|edit|cancel ticket)/i.test(norm)) {
+    const editInfo = ctx.allowEdit
+      ? isAr
+        ? 'متاح تعديل البيانات'
+        : 'editing is enabled'
+      : isAr
+      ? 'التعديل مقفول حالياً'
+      : 'editing is disabled';
+    const cancelInfo = ctx.allowCancel
+      ? isAr
+        ? 'ومتاح إلغاء الحجز'
+        : 'cancellation is enabled'
+      : isAr
+      ? 'الإلغاء مقفول حالياً'
+      : 'cancellation is disabled';
+
+    return {
+      replyText: isAr
+        ? `من صفحة **كود التعريف** تقدر تشوف تذكرتك وتحفظ الـ QR (حالياً: ${editInfo} ${cancelInfo}).\n\nلو فاكر الـ 4 أرقام ابعتهملي هنا وهجيبلك التذكرة فوراً، أو افتح الصفحة من الزر ده:`
+        : `Via **Ticket Lookup** you can view & print your QR pass (${editInfo}, ${cancelInfo}). Send your 4-digit code here or tap below:`,
       actions: ctx.lookupEnabled ? [{ name: 'navigateSiteSection', args: { target: 'lookup' } }] : [],
       sources: [],
       nextDraft: null,
@@ -692,11 +811,11 @@ export async function runKeyFreeSmartAssistant(params: {
       replyText:
         savedBookingsCount > 0
           ? isAr
-            ? `عندك **${savedBookingsCount}** حجز محفوظ على الجهاز ده، اضغط أدناه لفتحه فوراً:`
-            : `You have **${savedBookingsCount}** saved booking(s) on this device:`
+            ? `عندك **${savedBookingsCount}** حجز محفوظ على الجهاز ده، اضغط أدناه لفتحه:`
+            : `You have **${savedBookingsCount}** saved booking(s):`
           : isAr
-          ? `مفيش حجوزات محفوظة على المتصفح ده حالياً؛ تقدر تحجز الآن أو تستعلم بكودك من كود التعريف:`
-          : `No bookings saved on this browser yet — book a ticket or look up your 4-digit code:`,
+          ? `مفيش حجوزات محفوظة على المتصفح ده؛ لو معاك كودك ابعتهولي أو اضغط على صفحة الحجز:`
+          : `No saved bookings on this browser yet — send your 4-digit code or book a ticket:`,
       actions: [
         savedBookingsCount > 0
           ? { name: 'navigateSiteSection', args: { target: 'my_tickets' } }
@@ -707,65 +826,96 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  // 7. Live Event Info Queries (Time, Venue/Maps, Program, Price/Capacity)
-  if (/(برنامج|فقرات|هيكون في[ه ]ايه|محتوي|مسرح|سكتش|ترانيم|program|segments|schedule)/i.test(norm)) {
-    const segList = ctx.segments.map((s) => `- **${s.number}. ${s.title}**: ${s.desc}`).join('\n');
+  if (/(مترو|مواصلات|اروح ازاي|تركب ايه|طريق|metro|directions|how to go)/i.test(norm)) {
     return {
       replyText: isAr
-        ? `**برنامج وفقرات ${ctx.eventTitle}:**\n${segList}\n\nالميعاد: **${ctx.eventDate}** — **${ctx.eventTime}** (${ctx.doorsTime}).`
-        : `**${ctx.eventTitle} Program:**\n${segList}\n\nTime: **${ctx.eventDate}** — **${ctx.eventTime}**.`,
-      actions: [{ name: 'navigateSiteSection', args: { target: 'program' } }],
-      sources: [],
-      nextDraft: null,
-    };
-  }
-
-  if (/(فين|مكان|عنوان|لوكيشن|خريطه|اروح ازاي|كنيسه|where|venue|location|address|map)/i.test(norm)) {
-    return {
-      replyText: isAr
-        ? `**مكان الحفلة:**\n- **${ctx.venueShort}** — ${ctx.venueFull}\n- الموعد: **${ctx.eventDate}** الساعة **${ctx.eventTime}** (${ctx.doorsTime})\n\nتقدر تفتح الاتجاهات على خرائط جوجل من هنا:`
-        : `**Event Venue:**\n- **${ctx.venueShort}** — ${ctx.venueFull}\n- Schedule: **${ctx.eventDate}** at **${ctx.eventTime}**\n\nOpen Google Maps directions below:`,
+        ? `أسهل طريق إلى **${ctx.venueFull}**:\n- اركب مترو الخط الثاني وانزل محطة **فيصل** أو **الجيزة**.\n- من هناك خد أي مواصلة في شارع فيصل أو شارع العشرين لحد **${ctx.venueShort}**.\n\nوتقدر تفتح الموقع مباشرة على الخرائط:`
+        : `To reach **${ctx.venueFull}**, take Metro Line 2 to **Faisal** or **Giza** station, then local transport along Faisal / Al-Eshreen St. Open Maps below:`,
       actions: [{ name: 'navigateSiteSection', args: { target: 'maps' } }],
       sources: [],
       nextDraft: null,
     };
   }
 
-  if (/(ميعاد|امتي|ساعه كام|يوم ايه|تاريخ|التذكره بكام|سعر|مجاني|كم مكان|فاضل|متاح|when|date|time|price|free|capacity)/i.test(norm)) {
+  if (/(برنامج|فقرات|هيكون في[ه ]ايه|محتوي|مسرح|سكتش|ترانيم|program|segments|schedule)/i.test(norm)) {
+    const segList = ctx.segments.map((s) => `- **${s.number}. ${s.title}**: ${s.desc}`).join('\n');
+    return {
+      replyText: isAr
+        ? `**فقرات ${ctx.eventTitle}:**\n${segList}\n\nالميعاد: **${ctx.eventDate}** — **${ctx.eventTime}** (${ctx.doorsTime}).`
+        : `**${ctx.eventTitle} Program:**\n${segList}\n\nTime: **${ctx.eventDate}** at **${ctx.eventTime}**.`,
+      actions: [{ name: 'navigateSiteSection', args: { target: 'program' } }],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  if (/(فين|مكان|عنوان|لوكيشن|خريطه|كنيسه|where|venue|location|address|map)/i.test(norm)) {
+    return {
+      replyText: isAr
+        ? `**مكان الحفلة:**\n- **${ctx.venueShort}** — ${ctx.venueFull}\n- الميعاد: **${ctx.eventDate}** الساعة **${ctx.eventTime}**`
+        : `**Venue:** ${ctx.venueShort} — ${ctx.venueFull} on **${ctx.eventDate}** at **${ctx.eventTime}**.`,
+      actions: [{ name: 'navigateSiteSection', args: { target: 'maps' } }],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  if (/(ميعاد|امتي|ساعه كام|يوم ايه|تاريخ|التذكره بكام|سعر|مجاني|كم مكان|فاضل|متاح|باقي قد ايه|when|date|time|price|free|capacity)/i.test(norm)) {
     const capacityLine =
       ctx.maxCapacity > 0
         ? isAr
-          ? `متبقي **${Math.max(0, ctx.maxCapacity - ctx.bookedCount)}** مكان من إجمالي **${ctx.maxCapacity}**`
-          : `**${Math.max(0, ctx.maxCapacity - ctx.bookedCount)}** seats left out of **${ctx.maxCapacity}**`
+          ? `متاح **${Math.max(0, ctx.maxCapacity - ctx.bookedCount)}** مكان من إجمالي **${ctx.maxCapacity}**`
+          : `**${Math.max(0, ctx.maxCapacity - ctx.bookedCount)}** seats left of **${ctx.maxCapacity}**`
         : isAr
-        ? `الحجز مفتوح ومتاح حالياً (**${ctx.bookedCount}** مسجل حتى الآن)`
-        : `Booking is open (**${ctx.bookedCount}** registered so far)`;
+        ? `الحجز مفتوح حالياً (**${ctx.bookedCount}** مسجل حتى الآن)`
+        : `Booking is open (**${ctx.bookedCount}** registered)`;
 
     return {
       replyText: isAr
-        ? `**تفاصيل ${ctx.eventTitle}:**\n- **التاريخ:** ${ctx.eventDate}\n- **الموعد:** ${ctx.eventTime} (${ctx.doorsTime})\n- **المكان:** ${ctx.venueShort} — ${ctx.venueFull}\n- **الدخول:** ${ctx.admission}\n- **الحالة:** ${capacityLine}`
-        : `**${ctx.eventTitle} Details:**\n- **Date:** ${ctx.eventDate}\n- **Time:** ${ctx.eventTime} (${ctx.doorsTime})\n- **Venue:** ${ctx.venueShort} — ${ctx.venueFull}\n- **Admission:** ${ctx.admission}\n- **Availability:** ${capacityLine}`,
+        ? `**تفاصيل ${ctx.eventTitle}:**\n- **التاريخ:** ${ctx.eventDate}\n- **الموعد:** ${ctx.eventTime} (${ctx.doorsTime})\n- **المكان:** ${ctx.venueShort} — ${ctx.venueFull}\n- **التكلفة:** ${ctx.admission}\n- **الحالة:** ${capacityLine}`
+        : `**${ctx.eventTitle} Details:**\n- **Date:** ${ctx.eventDate}\n- **Time:** ${ctx.eventTime} (${ctx.doorsTime})\n- **Venue:** ${ctx.venueShort} — ${ctx.venueFull}\n- **Admission:** ${ctx.admission}\n- **Status:** ${capacityLine}`,
       actions: ctx.isBookingOpen && !ctx.isCapacityFull ? [{ name: 'navigateSiteSection', args: { target: 'book_now' } }] : [],
       sources: [],
       nextDraft: null,
     };
   }
 
-  // 8. Safe Built-in Math & Percentage Calculator
+  // 10. Built-in Smart Utilities (Math, Units, Age from Birth Year, Passwords, Writing Invitations/Greetings, Random Choice)
+  const birthYearMatch = western.match(/(?:مواليد|اتولد|سنه|birth|born)\s*(\b19[4-9][0-9]\b|\b20[0-2][0-9]\b)/i);
+  if (birthYearMatch && /(عمر|سن|كام سنه|age|how old)/i.test(norm)) {
+    const birthYear = Number(birthYearMatch[1]);
+    const currentYear = new Date().getFullYear();
+    const age = currentYear - birthYear;
+    if (age >= 0 && age <= 110) {
+      return {
+        replyText: isAr
+          ? `مواليد **${birthYear}** عمره في سنة ${currentYear} حوالي **${age} سنة**.`
+          : `Someone born in **${birthYear}** is around **${age} years old** in ${currentYear}.`,
+        actions: [],
+        sources: [],
+        nextDraft: null,
+      };
+    }
+  }
+
+  const unitRes = tryConvertUnits(raw, isAr);
+  if (unitRes) {
+    return { replyText: unitRes, actions: [], sources: [], nextDraft: null };
+  }
+
   const percentMatch = western.match(/(\d+(?:\.\d+)?)\s*%\s*(?:من|of)\s*(\d+(?:\.\d+)?)/i);
   if (percentMatch) {
     const pct = Number(percentMatch[1]);
     const base = Number(percentMatch[2]);
     const val = Number(((pct / 100) * base).toFixed(4));
     return {
-      replyText: isAr
-        ? `**${pct}%** من **${base}** تساوي **${val}**.`
-        : `**${pct}%** of **${base}** equals **${val}**.`,
+      replyText: isAr ? `**${pct}%** من **${base}** تساوي **${val}**.` : `**${pct}%** of **${base}** = **${val}**.`,
       actions: [],
       sources: [],
       nextDraft: null,
     };
   }
+
   const mathRes = tryEvaluateMath(raw);
   if (mathRes !== null) {
     return {
@@ -776,7 +926,90 @@ export async function runKeyFreeSmartAssistant(params: {
     };
   }
 
-  // 9. Today's Date & Current Time
+  // Generate strong password
+  if (/(باسورد|كلمه سر|كلمه مرور|password)/i.test(norm) && /(اعمل|ولد|اقتراح|قوي|جديد|generate|create|strong)/i.test(norm)) {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*';
+    const arr = new Uint32Array(14);
+    crypto.getRandomValues(arr);
+    const pwd = Array.from(arr, (n) => chars[n % chars.length]).join('');
+    return {
+      replyText: isAr
+        ? `عملتلك كلمة سر قوية وعشوائية من 14 خانة:\n**${pwd}**\n(تقدر تنسخها من زر النسخ بالأسفل وتحتفظ بيها في مكان آمن).`
+        : `Here is a strong 14-character password:\n**${pwd}**`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // Coin flip / Random number
+  if (/(ملك ولا كتابه|قرعه|coin flip)/i.test(norm)) {
+    const flip = Math.random() < 0.5 ? (isAr ? 'ملك' : 'Heads') : (isAr ? 'كتابة' : 'Tails');
+    return {
+      replyText: isAr ? `النتيجة طلعت: **${flip}**!` : `Coin flip result: **${flip}**!`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  const randRange = western.match(/(?:رقم عشوائي|اختار رقم|random).*?(\d+)\s*(?:ل|الي|الى|-|to)\s*(\d+)/i);
+  if (randRange) {
+    const min = Math.min(Number(randRange[1]), Number(randRange[2]));
+    const max = Math.max(Number(randRange[1]), Number(randRange[2]));
+    const pick = Math.floor(min + Math.random() * (max - min + 1));
+    return {
+      replyText: isAr
+        ? `اخترتلك الرقم العشوائي: **${pick}** (ما بين ${min} و ${max}).`
+        : `Random pick: **${pick}** (between ${min} and ${max}).`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // Word / Character counter
+  const countMatch = raw.match(/(?:عد الكلمات|كام كلمه|عدد الكلمات|count words)\s*[:：]?\s*(.+)$/is);
+  if (countMatch?.[1]) {
+    const target = countMatch[1].trim();
+    const words = target.split(/\s+/).filter(Boolean).length;
+    const chars = target.length;
+    return {
+      replyText: isAr
+        ? `النص ده يحتوي على **${words} كلمة** و **${chars} حرف**.`
+        : `That text has **${words} words** and **${chars} characters**.`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // Write an invitation or feast greeting message
+  if (/(اكتبلي|اكتب لي|رساله|دعوه|تهنئه|معايده|توصيه|invitation|greeting|write a message)/i.test(norm) && /(حفله|عيد|صاحبي|عزومه|كنيسه|event|feast|friend)/i.test(norm)) {
+    const inviteMsg = isAr
+      ? `أهلاً يا صديقي! بمناسبة العيد حابب أعزمك تحضر معايا **${ctx.eventTitle}** في **${ctx.venueShort}** (${ctx.venueFull}) يوم **${ctx.eventDate}** الساعة **${ctx.eventTime}**. الدخول مجاني تماماً والبرنامج مليان فقرات جميلة! تقدر تحجز تذكرتك في دقيقة وتيجي نعيد سوا.`
+      : `Hey friend! Come join me at **${ctx.eventTitle}** at **${ctx.venueShort}** on **${ctx.eventDate}** at **${ctx.eventTime}**. Entry is completely free!`;
+    return {
+      replyText: isAr
+        ? `كتبتلك رسالة دعوة جاهزة لصاحبك تقدر تبعتها على طول:\n\n«${inviteMsg}»`
+        : `Here is a ready-to-send invitation:\n\n"${inviteMsg}"`,
+      actions: [
+        {
+          name: 'openDeviceCommunication',
+          args: {
+            kind: 'whatsapp',
+            target: '',
+            message: inviteMsg,
+            label: isAr ? 'إرسال الدعوة عبر واتساب' : 'Share via WhatsApp',
+          },
+        },
+      ],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // 11. Today's Date & Current Time
   if (/(النهارده كام|التاريخ النهارده|الساعه كام|اليوم ايه|today date|current time)/i.test(norm)) {
     const now = new Date();
     const formatted = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-US', {
@@ -785,15 +1018,15 @@ export async function runKeyFreeSmartAssistant(params: {
       timeZone: 'Africa/Cairo',
     }).format(now);
     return {
-      replyText: isAr ? `التوقيت والتاريخ الآن في القاهرة: **${formatted}**` : `Current Cairo date & time: **${formatted}**`,
+      replyText: isAr ? `التاريخ والتوقيت الآن في القاهرة: **${formatted}**` : `Current Cairo time: **${formatted}**`,
       actions: [],
       sources: [],
       nextDraft: null,
     };
   }
 
-  // 10. Live Weather Lookup (Open-Meteo, zero key!)
-  if (/(الطقس|الجو|درج[هة] الحراره|برد|حر|مطر|weather|temperature)/i.test(norm)) {
+  // 12. Live Weather Lookup (ONLY when explicitly asked about weather)
+  if (/(الطقس|الجو|درج[هة] الحراره|weather|temperature|forecast)/i.test(norm)) {
     const cityMatch = norm.match(/(?:في|ب|in)\s+([\p{L}\s]{2,24})/u);
     const cityMap: Record<string, string> = {
       القاهره: 'Cairo',
@@ -822,8 +1055,8 @@ export async function runKeyFreeSmartAssistant(params: {
     }
   }
 
-  // 11. Live Currency Converter (open.er-api.com, zero key!)
-  if (/(دولار|يورو|ريال|درهم|جنيه استرليني|سعر الصرف|usd|eur|sar|aed|gbp|currency|exchange)/i.test(norm)) {
+  // 13. Live Currency Converter (ONLY when explicitly asked about currency)
+  if (/(سعر الدولار|الدولار|اليورو|الريال|الدرهم|جنيه استرليني|سعر الصرف|usd|eur|sar|aed|gbp|exchange rate)/i.test(norm)) {
     const amtMatch = western.match(/(\d+(?:\.\d+)?)/);
     const amount = amtMatch ? Number(amtMatch[1]) : 1;
     const fromCode = /(يورو|eur)/i.test(norm)
@@ -846,63 +1079,60 @@ export async function runKeyFreeSmartAssistant(params: {
     }
   }
 
-  // 12. Conversational Greetings & Help Overview
-  if (/^(اهلا|اهلين|ازيك|ازيكم|السلام عليكم|صباح الخير|مساء الخير|هاي|هالو|مرحبا|عامل ايه|اخبارك|تمام|شكرا|متشكر|تسلم|hi|hello|hey|thanks|thank you)/i.test(norm)) {
-    if (/(شكرا|متشكر|تسلم|thanks|thank you)/i.test(norm)) {
-      return {
-        replyText: isAr
-          ? 'العفو تحت أمرك في أي وقت! لو احتجت تحجز أو تسأل عن أي حاجة تانية أنا موجود.'
-          : 'You are most welcome! Let me know anytime you need help.',
-        actions: [],
-        sources: [],
-        nextDraft: null,
-      };
-    }
+  // 14. Natural Egyptian Arabic Conversation & Reactions
+  if (/^(اهلا|اهلين|ازيك|ازيكم|السلام عليكم|صباح الخير|مساء الخير|هاي|هالو|مرحبا|عامل ايه|اخبارك|نورت|صباحو|مساؤه|hi|hello|hey)/i.test(norm)) {
     return {
       replyText: isAr
-        ? `أهلاً بيك! منور موقع **${ctx.eventTitle}**.\nأقدر أساعدك فوراً في:\n- حجز تذكرتك المجانية هنا مباشرة أو الاستعلام بكود التذكرة.\n- فتح تطبيق الهاتف / واتساب / أي موقع خارجي.\n- معرفة الطقس، أسعار العملات، الحسابات، أو البحث في أي معلومة عامة.`
-        : `Welcome to **${ctx.eventTitle}**! I can book your ticket right here, look up any 4-digit code, launch your phone app or external websites, check live weather/exchange rates, or answer general knowledge questions.`,
-      actions: ctx.isBookingOpen && !ctx.isCapacityFull ? [{ name: 'navigateSiteSection', args: { target: 'book_now' } }] : [],
+        ? `أهلاً بيك ومنور! أنا كويس تمام، أخبارك إنت إيه؟ قولي حابب نعمل إيه النهارده — سواء تحجز تذكرة، تسأل عن الحفلة، أو أي موضوع تاني في بالك.`
+        : `Hello! Doing great — how can I help you today?`,
+      actions: [],
       sources: [],
       nextDraft: null,
     };
   }
 
-  // 13. Live Wikipedia Encyclopedia Fallback for ANY General Question (Zero API Key!)
-  const wikiAnswer = await fetchWikipediaAnswer(raw, isAr || /[\u0600-\u06FF]/.test(raw));
-  if (wikiAnswer) {
+  if (/(تمام|الحمد لله|كويس|زي الفل|ميه ميه|حلو|عظيم|ممتاز|شاطر|ذكي|جامد|nice|good|great|smart)/i.test(norm) && norm.split(/\s+/).length <= 5) {
     return {
-      replyText: wikiAnswer.text,
-      actions: [
-        {
-          name: 'openExternalWebsite',
-          args: {
-            url: `https://www.google.com/search?q=${encodeURIComponent(raw)}`,
-            label: isAr ? 'المزيد على جوجل' : 'More on Google',
-            description: 'google.com',
-          },
-        },
-      ],
-      sources: [wikiAnswer.source],
+      replyText: isAr
+        ? `سعيد جداً إن الأمور تمام! لو حابب تسأل أو تنفذ أي حاجة تانية أنا جاهز في أي وقت.`
+        : `Glad to hear that! Let me know if there's anything else I can do for you.`,
+      actions: [],
+      sources: [],
       nextDraft: null,
     };
   }
 
-  // 14. Smart Final Fallback with Instant Google Search Card
+  if (/(شكرا|متشكر|تسلم|ربنا يباركك|يعطيك العافيه|thanks|thank you)/i.test(norm)) {
+    return {
+      replyText: isAr
+        ? `العفو يا غالي، ربنا يفرح قلبك! لو احتجت أي مساعدة في أي وقت ابعتلي.`
+        : `You're very welcome! Anytime you need help, I'm right here.`,
+      actions: [],
+      sources: [],
+      nextDraft: null,
+    };
+  }
+
+  // 15. Explicit Encyclopedic Fact Query (Strictly validated title match — NEVER dumps random news!)
+  const isExplicitEncyclopediaAsk = /^(من هو|من هي|من هم|ما هو|ما هي|ما معنى|يعني ايه|احكيلي عن|قولي معلومات عن|معلومات عن|تاريخ|تعريف|who is|what is|what are|define|history of)\s+/i.test(norm);
+  if (isExplicitEncyclopediaAsk) {
+    const wikiAnswer = await fetchStrictWikipediaAnswer(raw, isAr || /[\u0600-\u06FF]/.test(raw));
+    if (wikiAnswer) {
+      return {
+        replyText: wikiAnswer.text,
+        actions: [],
+        sources: [wikiAnswer.source],
+        nextDraft: null,
+      };
+    }
+  }
+
+  // 16. Direct, Honest, Conversational Clarification Focused on the User's Exact Prompt (NO random news/links!)
   return {
     replyText: isAr
-      ? `سؤالك ممتاز! يمكنك فتح نتيجة البحث المباشرة على **جوجل** للحصول على تفاصيل كاملة حول «${raw.slice(0, 60)}»، أو اكتبلي سؤالك بصيغة أوضح (زي: طقس القاهرة، سعر الدولار، من هو ...، أو احجز لي تذكرة).`
-      : `Great question! Tap below to view live **Google Search** results for "${raw.slice(0, 60)}", or ask about weather, exchange rates, encyclopedia facts, or booking your event ticket.`,
-    actions: [
-      {
-        name: 'openExternalWebsite',
-        args: {
-          url: `https://www.google.com/search?q=${encodeURIComponent(raw)}`,
-          label: isAr ? 'ابحث على جوجل الآن' : 'Search Google Now',
-          description: raw.slice(0, 42),
-        },
-      },
-    ],
+      ? `فهمت إنك بتتكلم عن «${raw.slice(0, 70)}»، بس عشان أجاوبك على سؤالك بالضبط من غير تخمين:\nوضحلي تقصد إيه تحديداً أو تحب أعملك فيها إيه؟\n\n(وتقدر كمان تسألني مباشرة عن تفاصيل **${ctx.eventTitle}**، حجز أو مراجعة تذكرة، فتح الهاتف/المواقع، حسابات وتحويلات، الطقس، أو تعريف أي مصطلح).`
+      : `I got that you're asking about "${raw.slice(0, 70)}" — could you share a tiny bit more detail so I answer your exact question accurately without guessing?`,
+    actions: [],
     sources: [],
     nextDraft: null,
   };
