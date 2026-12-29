@@ -26,6 +26,10 @@ import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 import { INITIAL_EVENTS } from '../data/events';
 import { AREA_OPTIONS } from '../data/areas';
 import { createBookingInDb, getBookingByCode, isValidBookingCode } from '../services/bookingsDb';
+import {
+  PendingBookingDraft,
+  runKeyFreeSmartAssistant,
+} from '../services/smartChatbotEngine';
 
 // Sleek modern Chat Bot speech emblem — zero Gemini stars, zero headsets, zero robot clichés
 const ChatBotLauncherMark: React.FC<{ className?: string }> = ({ className = 'w-7 h-7' }) => (
@@ -291,7 +295,7 @@ export const SmartHelpChatbot: React.FC<SmartHelpChatbotProps> = ({
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [sessionId, setSessionId] = useState<string>('');
+  const [pendingBookingDraft, setPendingBookingDraft] = useState<PendingBookingDraft | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -703,152 +707,94 @@ export const SmartHelpChatbot: React.FC<SmartHelpChatbotProps> = ({
     abortControllerRef.current = controller;
 
     try {
-      const response = await fetch('/api/assistant/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: trimmed,
-          sessionId: sessionId || undefined,
-          lang,
-          context: eventContextPayload,
-        }),
-        signal: controller.signal,
+      const startedAt = Date.now();
+      const MIN_THINKING_MS = 2800;
+
+      const engineRes = await runKeyFreeSmartAssistant({
+        message: trimmed,
+        lang,
+        ctx: eventContextPayload,
+        pendingDraft: pendingBookingDraft,
+        savedBookingsCount,
       });
 
-      const contentType = response.headers.get('content-type') || '';
-      if (!response.ok || contentType.includes('text/html')) {
-        let errText = contentType.includes('text/html')
-          ? isAr
-            ? 'نقطة اتصال الشات غير مفعلة على هذه الاستضافة، تأكد من رفع ملف api/assistant/chat.ts وتحديث vercel.json.'
-            : 'Chat API route is not active on this host.'
-          : isAr
-          ? 'تعذّر الاتصال بالمحادثة حالياً، حاول تاني بعد لحظات.'
-          : 'Could not connect right now. Please try again shortly.';
-        try {
-          if (!contentType.includes('text/html')) {
-            const errJson = (await response.json()) as { error?: string };
-            if (errJson.error) errText = errJson.error;
-          }
-        } catch {
-          // Use fallback message
-        }
+      if (controller.signal.aborted) {
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === botMsgId
-              ? { ...m, rawText: errText, isStreaming: false, isThinking: false, isError: true }
-              : m
-          )
+          prev.map((m) => (m.id === botMsgId ? { ...m, isStreaming: false, isThinking: false } : m))
         );
         return;
       }
 
-      if (!response.body) {
-        throw new Error('Missing stream body');
+      setPendingBookingDraft(engineRes.nextDraft);
+
+      const remainingWait = MIN_THINKING_MS - (Date.now() - startedAt);
+      if (remainingWait > 0) {
+        await new Promise((resolve) => setTimeout(resolve, remainingWait));
       }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      let currentEvent = 'message';
+      if (controller.signal.aborted) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === botMsgId ? { ...m, isStreaming: false, isThinking: false } : m))
+        );
+        return;
+      }
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      // Trigger real client/DB actions (Firestore booking, lookup, language, dialer, sites)
+      if (engineRes.actions.length > 0) {
+        void executeToolActions(botMsgId, engineRes.actions);
+      }
 
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
+      if (engineRes.sources.length > 0) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === botMsgId ? { ...m, sources: engineRes.sources } : m))
+        );
+      }
 
-        for (const rawLine of lines) {
-          const line = rawLine.trimEnd();
-          if (!line) {
-            currentEvent = 'message';
-            continue;
-          }
-          if (line.startsWith('event:')) {
-            currentEvent = line.slice(6).trim();
-            continue;
-          }
-          if (line.startsWith('data:')) {
-            const jsonStr = line.slice(5).trim();
-            if (!jsonStr) continue;
-            try {
-              const payload = JSON.parse(jsonStr) as {
-                sessionId?: string;
-                text?: string;
-                error?: string;
-                sources?: ChatSource[];
-                actions?: RawToolAction[];
-              };
-              if (currentEvent === 'meta' && payload.sessionId) {
-                setSessionId(payload.sessionId);
-              } else if (currentEvent === 'thinking') {
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === botMsgId ? { ...m, isThinking: true } : m))
-                );
-              } else if (currentEvent === 'tool_actions' && Array.isArray(payload.actions)) {
-                void executeToolActions(botMsgId, payload.actions);
-              } else if (currentEvent === 'delta' && payload.text) {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === botMsgId
-                      ? { ...m, rawText: m.rawText + payload.text, isThinking: false }
-                      : m
-                  )
-                );
-              } else if (currentEvent === 'sources' && Array.isArray(payload.sources)) {
-                setMessages((prev) =>
-                  prev.map((m) => (m.id === botMsgId ? { ...m, sources: payload.sources } : m))
-                );
-              } else if (currentEvent === 'done' && payload.sessionId) {
-                setSessionId(payload.sessionId);
-              } else if (currentEvent === 'error' && payload.error) {
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === botMsgId
-                      ? {
-                          ...m,
-                          rawText: payload.error || m.rawText,
-                          isStreaming: false,
-                          isThinking: false,
-                          isError: true,
-                        }
-                      : m
-                  )
-                );
-              }
-            } catch {
-              // Ignore malformed partial SSE frames
-            }
-          }
+      // Smooth Gemini-like progressive text stream
+      const words = engineRes.replyText.split(' ');
+      let built = '';
+      for (let i = 0; i < words.length; i++) {
+        if (controller.signal.aborted) break;
+        built += (i === 0 ? '' : ' ') + words[i];
+        const snapshot = built;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === botMsgId ? { ...m, rawText: snapshot, isThinking: false } : m
+          )
+        );
+        if (i % 3 === 2) {
+          await new Promise((resolve) => setTimeout(resolve, 26));
         }
       }
 
       setMessages((prev) =>
-        prev.map((m) => (m.id === botMsgId ? { ...m, isStreaming: false, isThinking: false } : m))
+        prev.map((m) =>
+          m.id === botMsgId
+            ? {
+                ...m,
+                rawText: controller.signal.aborted ? m.rawText : engineRes.replyText,
+                isStreaming: false,
+                isThinking: false,
+              }
+            : m
+        )
       );
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError') {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === botMsgId ? { ...m, isStreaming: false, isThinking: false } : m))
-        );
-      } else {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === botMsgId
-              ? {
-                  ...m,
-                  rawText: isAr
-                    ? 'حصل مشكلة مؤقتة في الاتصال، حاول تبعت سؤالك تاني.'
-                    : 'Temporary connection issue. Please try again.',
-                  isStreaming: false,
-                  isThinking: false,
-                  isError: true,
-                }
-              : m
-          )
-        );
-      }
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === botMsgId
+            ? {
+                ...m,
+                rawText: isAr
+                  ? 'حصل خطأ غير متوقع، حاول تبعت سؤالك تاني.'
+                  : 'Unexpected issue, please try again.',
+                isStreaming: false,
+                isThinking: false,
+                isError: true,
+              }
+            : m
+        )
+      );
     } finally {
       abortControllerRef.current = null;
       setIsStreaming(false);
@@ -862,7 +808,7 @@ export const SmartHelpChatbot: React.FC<SmartHelpChatbotProps> = ({
   const handleResetChat = () => {
     abortControllerRef.current?.abort();
     setMessages([]);
-    setSessionId('');
+    setPendingBookingDraft(null);
     setIsStreaming(false);
   };
 
