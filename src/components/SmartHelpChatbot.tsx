@@ -715,13 +715,20 @@ export const SmartHelpChatbot: React.FC<SmartHelpChatbotProps> = ({
         signal: controller.signal,
       });
 
-      if (!response.ok) {
-        let errText = isAr
+      const contentType = response.headers.get('content-type') || '';
+      if (!response.ok || contentType.includes('text/html')) {
+        let errText = contentType.includes('text/html')
+          ? isAr
+            ? 'نقطة اتصال الشات غير مفعلة على هذه الاستضافة، تأكد من رفع ملف api/assistant/chat.ts وتحديث vercel.json.'
+            : 'Chat API route is not active on this host.'
+          : isAr
           ? 'تعذّر الاتصال بالمحادثة حالياً، حاول تاني بعد لحظات.'
           : 'Could not connect right now. Please try again shortly.';
         try {
-          const errJson = (await response.json()) as { error?: string };
-          if (errJson.error) errText = errJson.error;
+          if (!contentType.includes('text/html')) {
+            const errJson = (await response.json()) as { error?: string };
+            if (errJson.error) errText = errJson.error;
+          }
         } catch {
           // Use fallback message
         }
