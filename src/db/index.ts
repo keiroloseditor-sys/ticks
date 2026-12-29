@@ -15,10 +15,21 @@ export const createPool = () => {
       database: process.env['SQL_DB_NAME'],
       max: 10,
       connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 20000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10000,
     });
 
-    global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
+    global._postgresPool.on('error', (err: Error & { code?: string }) => {
+      const msg = err?.message || '';
+      const isExpectedDisconnect =
+        /Connection terminated unexpectedly|ECONNRESET|EPIPE|ETIMEDOUT/i.test(msg) ||
+        err?.code === '57P01' ||
+        err?.code === 'ECONNRESET';
+      if (isExpectedDisconnect) {
+        return;
+      }
+      console.error('SQL pool client error:', msg || err);
     });
   }
   return global._postgresPool;

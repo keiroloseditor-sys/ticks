@@ -18,6 +18,7 @@ import { Footer } from './components/Footer';
 import { ClickRippleLayer } from './components/MotionEffects';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MaintenanceView } from './components/MaintenanceView';
+import { SmartHelpChatbot } from './components/SmartHelpChatbot';
 import { cancelBookingInDb, getTotalBookingsCountInDb } from './services/bookingsDb';
 import { subscribeToSiteConfig } from './services/siteConfigDb';
 
@@ -394,6 +395,32 @@ export default function App() {
           }}
           lang={lang}
         />
+
+        {!isDevOpen &&
+          !isScannerOpen &&
+          !isAdminOpen &&
+          !siteConfig.site.isMaintenanceMode &&
+          !activeBookingEvent &&
+          !isLookupOpen && (
+            <SmartHelpChatbot
+              lang={lang}
+              event={mainEvent}
+              siteConfig={siteConfig}
+              totalBookingsCount={totalBookingsCount}
+              isBookingAllowed={isBookingAllowed}
+              isCapacityFull={isCapacityFull}
+              savedBookingsCount={bookings.filter((b) => b.status === 'confirmed').length}
+              onBookNow={() => {
+                if (isBookingAllowed) setActiveBookingEvent(mainEvent);
+              }}
+              onBookingConfirmed={handleBookingConfirmed}
+              onViewTicket={(booking) => setActiveTicketPass(booking)}
+              onOpenLookup={(code) => handleOpenLookup(code || '')}
+              onScrollToProgram={() => handleScrollTo('program-section')}
+              onOpenMyBookings={() => setIsMyBookingsOpen(true)}
+              onSetLang={(nextLang) => setLang(nextLang)}
+            />
+          )}
       </div>
     </ErrorBoundary>
   );
