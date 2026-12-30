@@ -1,9 +1,4 @@
 {
-  "functions": {
-    "api/assistant/chat.ts": {
-      "maxDuration": 30
-    }
-  },
   "rewrites": [
     {
       "source": "/((?!api/).*)",

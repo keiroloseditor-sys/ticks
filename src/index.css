@@ -1037,3 +1037,21 @@ body {
   animation: newFeatureSweep 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   pointer-events: none;
 }
+
+/* Override global !important font rule for Christmas card luxury calligraphy typography */
+.font-christmas-ruqaa {
+  font-family: 'Aref Ruqaa', 'Amiri', serif !important;
+}
+
+.font-christmas-el-messiri {
+  font-family: 'El Messiri', 'Cairo', sans-serif !important;
+}
+
+.font-christmas-amiri {
+  font-family: 'Amiri', 'Times New Roman', serif !important;
+}
+
+.font-christmas-plex {
+  font-family: 'IBM Plex Sans Arabic', 'Cairo', sans-serif !important;
+}
+

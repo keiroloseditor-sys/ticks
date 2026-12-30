@@ -171,6 +171,27 @@
         "theme": { "type": "object", "description": "Active theme preset and appearance options." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last developer update." }
       }
+    },
+    "ChristmasPhoto": {
+      "title": "ChristmasPhoto",
+      "description": "Community Christmas Photo Wall entry storing a compressed visitor portrait, chosen Christmas house/tree frame style, optional greeting, decorations, and like count.",
+      "type": "object",
+      "properties": {
+        "senderName": { "type": "string", "minLength": 2, "maxLength": 48, "description": "Visitor display name." },
+        "caption": { "type": "string", "maxLength": 140, "description": "Optional short Christmas greeting." },
+        "imageDataUrl": { "type": "string", "description": "Compressed JPEG data URL safely under Firestore document limit." },
+        "frameId": { "type": "string", "enum": ["village", "house", "tree", "classic_gold"], "description": "Selected Christmas frame theme." },
+        "snowEffect": { "type": "boolean", "description": "Gentle snowfall overlay toggle." },
+        "warmLights": { "type": "boolean", "description": "Warm fairy string lights overlay toggle." },
+        "showTreeHouseAccent": { "type": "boolean", "description": "Corner miniature Christmas house & tree accent toggle." },
+        "photoZoom": { "type": "number", "description": "Photo zoom factor (1.0 - 2.0)." },
+        "photoOffsetX": { "type": "number", "description": "Horizontal photo position offset (-50 to 50)." },
+        "photoOffsetY": { "type": "number", "description": "Vertical photo position offset (-50 to 50)." },
+        "likesCount": { "type": "number", "description": "Total community hearts." },
+        "ownerToken": { "type": "string", "description": "Anonymous client token allowing the uploader to delete their own photo." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of upload." }
+      },
+      "required": ["senderName", "imageDataUrl", "frameId", "createdAt"]
     }
   },
   "firestore": {
@@ -181,6 +202,10 @@
     "/site_config/{configId}": {
       "schema": { "$ref": "#/entities/SiteConfig" },
       "description": "Stores global live platform configuration managed exclusively by the Developer Master Portal (/dev)."
+    },
+    "/christmas_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ChristmasPhoto" },
+      "description": "Stores shared decorated photos displayed on the Christmas Photo Wall page."
     }
   }
 }

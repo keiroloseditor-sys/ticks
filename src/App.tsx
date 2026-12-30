@@ -18,7 +18,9 @@ import { Footer } from './components/Footer';
 import { ClickRippleLayer } from './components/MotionEffects';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MaintenanceView } from './components/MaintenanceView';
-import { SmartHelpChatbot } from './components/SmartHelpChatbot';
+import { ChristmasPhotoWallPage } from './components/ChristmasPhotoWallPage';
+import { ChristmasWallBanner } from './components/ChristmasWallBanner';
+import { ChristmasPromoModal } from './components/ChristmasPromoModal';
 import { cancelBookingInDb, getTotalBookingsCountInDb } from './services/bookingsDb';
 import { subscribeToSiteConfig } from './services/siteConfigDb';
 
@@ -96,6 +98,19 @@ export default function App() {
     );
   };
 
+  const checkIsChristmasWallRoute = () => {
+    const pathname = window.location.pathname.toLowerCase().replace(/\/+$/, '');
+    const hash = window.location.hash.toLowerCase();
+    const params = new URLSearchParams(window.location.search);
+    return (
+      pathname === '/christmas-wall' ||
+      pathname.endsWith('/christmas-wall') ||
+      hash === '#christmas-wall' ||
+      hash === '#/christmas-wall' ||
+      params.get('page') === 'christmas-wall'
+    );
+  };
+
   const getInitialTicketCode = () => {
     const params = new URLSearchParams(window.location.search);
     const raw = (params.get('ticket') || params.get('code') || '').trim();
@@ -106,18 +121,31 @@ export default function App() {
   const initialIsAdmin = checkIsAdminRoute();
   const initialIsScanner = checkIsScannerRoute();
   const initialIsDev = checkIsDevRoute();
+  const initialIsChristmasWall = checkIsChristmasWallRoute();
 
   const [activeBookingEvent, setActiveBookingEvent] = useState<EventItem | null>(null);
   const [isLookupOpen, setIsLookupOpen] = useState<boolean>(
-    Boolean(initialTicketCode) && !initialIsAdmin && !initialIsScanner && !initialIsDev
+    Boolean(initialTicketCode) &&
+      !initialIsAdmin &&
+      !initialIsScanner &&
+      !initialIsDev &&
+      !initialIsChristmasWall
   );
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(initialIsAdmin);
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(initialIsScanner);
   const [isDevOpen, setIsDevOpen] = useState<boolean>(initialIsDev);
+  const [isChristmasWallOpen, setIsChristmasWallOpen] = useState<boolean>(initialIsChristmasWall);
   const [lookupInitialCode, setLookupInitialCode] = useState(initialTicketCode);
   const [activeDetailEvent, setActiveDetailEvent] = useState<EventItem | null>(null);
   const [activeTicketPass, setActiveTicketPass] = useState<Booking | null>(null);
   const [isMyBookingsOpen, setIsMyBookingsOpen] = useState(false);
+  const [showChristmasPromo, setShowChristmasPromo] = useState<boolean>(
+    !initialIsAdmin &&
+      !initialIsScanner &&
+      !initialIsDev &&
+      !initialIsChristmasWall &&
+      !initialTicketCode
+  );
 
   // Real-time subscription to global Developer SiteConfig
   useEffect(() => {
@@ -158,6 +186,7 @@ export default function App() {
       setIsAdminOpen(checkIsAdminRoute());
       setIsScannerOpen(checkIsScannerRoute());
       setIsDevOpen(checkIsDevRoute());
+      setIsChristmasWallOpen(checkIsChristmasWallRoute());
     };
     window.addEventListener('hashchange', onRouteChange);
     window.addEventListener('popstate', onRouteChange);
@@ -193,6 +222,35 @@ export default function App() {
     setActiveBookingEvent(null);
     setLookupInitialCode(code);
     setIsLookupOpen(true);
+  };
+
+  const handleOpenChristmasWall = () => {
+    setShowChristmasPromo(false);
+    setActiveBookingEvent(null);
+    setIsLookupOpen(false);
+    setIsChristmasWallOpen(true);
+    window.history.pushState(null, '', '/christmas-wall');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleCloseChristmasWall = () => {
+    setIsChristmasWallOpen(false);
+    const cleanedPath =
+      window.location.pathname.replace(/\/christmas-wall\/?$/i, '') || '/';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('page') === 'christmas-wall') {
+      params.delete('page');
+    }
+    const qs = params.toString();
+    const cleanedHash = window.location.hash.toLowerCase().includes('christmas-wall')
+      ? ''
+      : window.location.hash;
+    window.history.replaceState(
+      null,
+      '',
+      `${cleanedPath}${qs ? `?${qs}` : ''}${cleanedHash}`
+    );
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleCancelBooking = (bookingId: string) => {
@@ -273,7 +331,14 @@ export default function App() {
             }}
             lang={lang}
           />
-        ) : /* 4. Global Maintenance Mode Gate (Public Site Only) */
+        ) : /* 4. Christmas Photo Wall Page (/christmas-wall) */
+        isChristmasWallOpen ? (
+          <ChristmasPhotoWallPage
+            lang={lang}
+            siteConfig={siteConfig}
+            onExitToSite={handleCloseChristmasWall}
+          />
+        ) : /* 5. Global Maintenance Mode Gate (Public Site Only) */
         siteConfig.site.isMaintenanceMode ? (
           <MaintenanceView
             event={mainEvent}
@@ -281,7 +346,7 @@ export default function App() {
             lang={lang}
             onToggleLang={() => setLang((prev) => (prev === 'ar' ? 'en' : 'ar'))}
           />
-        ) : /* 5. Full-Page Booking Form */
+        ) : /* 6. Full-Page Booking Form */
         activeBookingEvent && isBookingAllowed ? (
           <BookingModal
             event={activeBookingEvent}
@@ -293,7 +358,7 @@ export default function App() {
             lang={lang}
             siteConfig={siteConfig}
           />
-        ) : /* 6. Lookup Code Page */
+        ) : /* 7. Lookup Code Page */
         isLookupOpen && siteConfig.site.lookupEnabled ? (
           <LookupPage
             bookings={bookings}
@@ -319,7 +384,7 @@ export default function App() {
             siteConfig={siteConfig}
           />
         ) : (
-          /* 7. Main Public Landing Page */
+          /* 8. Main Public Landing Page */
           <>
             <Header
               lang={lang}
@@ -332,6 +397,7 @@ export default function App() {
                 if (isBookingAllowed) setActiveBookingEvent(mainEvent);
               }}
               onOpenLookup={() => handleOpenLookup('')}
+              onOpenChristmasWall={handleOpenChristmasWall}
               onScrollToSection={handleScrollTo}
               lookupEnabled={siteConfig.site.lookupEnabled}
               isBookingAllowed={isBookingAllowed}
@@ -360,9 +426,21 @@ export default function App() {
                 lang={lang}
                 siteConfig={siteConfig}
               />
+
+              <ChristmasWallBanner
+                lang={lang}
+                onOpenChristmasWall={handleOpenChristmasWall}
+              />
             </div>
 
             <Footer lang={lang} siteConfig={siteConfig} />
+
+            <ChristmasPromoModal
+              isOpen={showChristmasPromo}
+              lang={lang}
+              onSkip={() => setShowChristmasPromo(false)}
+              onGoToTree={handleOpenChristmasWall}
+            />
           </>
         )}
 
@@ -396,31 +474,6 @@ export default function App() {
           lang={lang}
         />
 
-        {!isDevOpen &&
-          !isScannerOpen &&
-          !isAdminOpen &&
-          !siteConfig.site.isMaintenanceMode &&
-          !activeBookingEvent &&
-          !isLookupOpen && (
-            <SmartHelpChatbot
-              lang={lang}
-              event={mainEvent}
-              siteConfig={siteConfig}
-              totalBookingsCount={totalBookingsCount}
-              isBookingAllowed={isBookingAllowed}
-              isCapacityFull={isCapacityFull}
-              savedBookingsCount={bookings.filter((b) => b.status === 'confirmed').length}
-              onBookNow={() => {
-                if (isBookingAllowed) setActiveBookingEvent(mainEvent);
-              }}
-              onBookingConfirmed={handleBookingConfirmed}
-              onViewTicket={(booking) => setActiveTicketPass(booking)}
-              onOpenLookup={(code) => handleOpenLookup(code || '')}
-              onScrollToProgram={() => handleScrollTo('program-section')}
-              onOpenMyBookings={() => setIsMyBookingsOpen(true)}
-              onSetLang={(nextLang) => setLang(nextLang)}
-            />
-          )}
       </div>
     </ErrorBoundary>
   );

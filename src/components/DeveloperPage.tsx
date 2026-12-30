@@ -802,7 +802,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       groupEn: 'Admin & Tools',
       items: [
         { id: 'admin-scanner', labelAr: 'الإدارة والماسح والأمان', labelEn: 'Admin & Security', icon: <Shield className="w-4 h-4 shrink-0" /> },
-        { id: 'exports-tools', labelAr: 'التصدير والواتساب', labelEn: 'Exports & WhatsApp', icon: <FileSpreadsheet className="w-4 h-4 shrink-0" /> },
+        { id: 'exports-tools', labelAr: 'تصدير البيانات والملفات', labelEn: 'Data Exports', icon: <FileSpreadsheet className="w-4 h-4 shrink-0" /> },
         { id: 'backups', labelAr: 'النسخ وسجل التعديل', labelEn: 'Backups & History', icon: <History className="w-4 h-4 shrink-0" />, badge: hasUnsaved ? '!' : undefined },
         { id: 'diagnostics', labelAr: 'فحص القاعدة و JSON', labelEn: 'Connection & JSON', icon: <Code2 className="w-4 h-4 shrink-0" /> },
       ],
@@ -815,7 +815,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     { id: 'go-copy', labelAr: 'عدّل كلام ومواعيد الموقع', labelEn: 'Edit Site Text & Dates', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('booking-site') },
     { id: 'go-form', labelAr: 'عدّل الفقرات والمناطق وخانات الحجز', labelEn: 'Edit Program & Areas', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('program-form') },
     { id: 'go-admin', labelAr: 'الباسوردات وإعدادات الإدارة والماسح', labelEn: 'Passwords & Admin', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('admin-scanner') },
-    { id: 'go-exports', labelAr: 'تصدير Excel وكشف الحضور والواتساب', labelEn: 'Exports & WhatsApp', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('exports-tools') },
+    { id: 'go-exports', labelAr: 'تصدير Excel وكشف الحضور والملفات', labelEn: 'Excel & Attendance Exports', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('exports-tools') },
     { id: 'go-themes', labelAr: 'تغيير ألوان الموقع', labelEn: 'Themes & Colors', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('themes') },
     { id: 'go-backups', labelAr: 'النسخ الاحتياطي وسجل التغييرات', labelEn: 'Backups & Diff', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('backups') },
     { id: 'go-diag', labelAr: 'فحص Firebase وتعديل JSON', labelEn: 'Diagnostics & JSON', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('diagnostics') },
