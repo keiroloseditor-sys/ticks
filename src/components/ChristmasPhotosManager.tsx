@@ -469,7 +469,6 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
                       <img
                         src={photo.cardImageDataUrl}
                         alt={isAr ? 'صورة كريسماس محمّلة' : 'Downloaded Christmas card'}
-                        decoding="async"
                         onError={() =>
                           setBrokenIds((prev) => ({ ...prev, [photo.id]: true }))
                         }
