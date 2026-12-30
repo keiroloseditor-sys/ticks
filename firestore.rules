@@ -8,7 +8,7 @@ service cloud.firestore {
 
     function isValidChristmasPhoto(data) {
       return data.keys().hasAll(['frameId', 'cardImageDataUrl', 'createdAt'])
-        && data.keys().hasOnly(['frameId', 'cardImageDataUrl', 'contentHash', 'createdAt', 'createdAtMs'])
+        && data.keys().hasOnly(['frameId', 'cardImageDataUrl', 'contentHash', 'sourcePhotoHash', 'createdAt', 'createdAtMs'])
         && data.frameId is string
         && data.frameId.size() >= 1
         && data.frameId.size() <= 64
@@ -17,6 +17,7 @@ service cloud.firestore {
         && data.cardImageDataUrl.size() <= 750000
         && data.cardImageDataUrl.matches('^data:image/.*')
         && (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() >= 16 && data.contentHash.size() <= 64 && data.contentHash.matches('^[a-fA-F0-9]+$')))
+        && (!('sourcePhotoHash' in data) || (data.sourcePhotoHash is string && data.sourcePhotoHash.size() >= 16 && data.sourcePhotoHash.size() <= 64 && data.sourcePhotoHash.matches('^[a-fA-F0-9]+$')))
         && (!('createdAtMs' in data) || (data.createdAtMs is int && data.createdAtMs > 0))
         && data.createdAt is timestamp;
     }
@@ -42,8 +43,7 @@ service cloud.firestore {
     match /christmas_photos/{photoId} {
       allow get: if isValidId(photoId);
       allow list: if true;
-      allow create: if isValidId(photoId) && isValidChristmasPhoto(request.resource.data);
-      allow update: if false;
+      allow create, update: if isValidId(photoId) && isValidChristmasPhoto(request.resource.data);
       allow delete: if isValidId(photoId);
     }
   }

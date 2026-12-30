@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DocumentData, QueryDocumentSnapshot } from 'firebase/firestore';
+import JSZip from 'jszip';
 import {
   AlertCircle,
   Check,
@@ -174,11 +175,15 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
     try {
       const knownIds = new Set(photos.map((p) => p.id));
       const knownDataUrls = new Set(photos.map((p) => p.cardImageDataUrl));
+      const knownSourceHashes = new Set(
+        photos.map((p) => p.sourcePhotoHash).filter((h): h is string => Boolean(h))
+      );
       const pageRes = await listChristmasPhotosPage({
         pageSize: CHRISTMAS_PHOTOS_PAGE_SIZE,
         cursor: cursorRef.current,
         knownIds,
         knownDataUrls,
+        knownSourceHashes,
       });
       if (reqId !== loadReqIdRef.current) return;
 
@@ -246,34 +251,61 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
     if (validPhotos.length === 0 || bulkDownloading) return;
     setBulkDownloading(true);
     setBulkProgress({ done: 0, total: validPhotos.length });
-    let failed = 0;
+    let added = 0;
 
-    for (let i = 0; i < validPhotos.length; i++) {
-      try {
-        triggerReliablePhotoDownload(validPhotos[i], i);
-      } catch (err) {
-        failed += 1;
-        console.error('Bulk download item failed:', validPhotos[i].id, err);
+    try {
+      const zip = new JSZip();
+      for (let i = 0; i < validPhotos.length; i++) {
+        const photo = validPhotos[i];
+        try {
+          const blob = dataUrlToBlob(photo.cardImageDataUrl);
+          const ext = getFileExtensionFromDataUrl(photo.cardImageDataUrl);
+          const safeId = photo.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 18) || 'card';
+          const name = `christmas-${String(i + 1).padStart(3, '0')}-${safeId}.${ext}`;
+          zip.file(name, blob);
+          added += 1;
+        } catch (err) {
+          console.error('Skipped invalid photo during ZIP export:', photo.id, err);
+        }
+        setBulkProgress({ done: i + 1, total: validPhotos.length });
       }
-      setBulkProgress({ done: i + 1, total: validPhotos.length });
-      if (i < validPhotos.length - 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, 420));
-      }
-    }
 
-    setBulkDownloading(false);
-    if (failed === 0) {
+      if (added === 0) {
+        onNotifyRef.current?.(
+          'error',
+          isAr ? 'مفيش صور سليمة قابلة للتحميل.' : 'No valid photos to export.'
+        );
+        return;
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(zipBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `christmas-photos-${Date.now()}.zip`;
+      link.rel = 'noopener';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      window.setTimeout(() => {
+        link.remove();
+        URL.revokeObjectURL(url);
+      }, 10000);
+
       onNotifyRef.current?.(
         'success',
-        isAr ? `تم تحميل ${validPhotos.length} صورة بنجاح.` : `Downloaded ${validPhotos.length} photos.`
-      );
-    } else {
-      onNotifyRef.current?.(
-        'warning',
         isAr
-          ? `تم تحميل ${validPhotos.length - failed} صورة، وفشلت ${failed}.`
-          : `Downloaded ${validPhotos.length - failed}, failed ${failed}.`
+          ? `تم تحميل ${added} صورة في ملف ZIP واحد.`
+          : `Downloaded ${added} photos in one ZIP file.`
       );
+    } catch (err) {
+      console.error('ZIP export failed:', err);
+      onNotifyRef.current?.(
+        'error',
+        isAr ? 'تعذّر تجهيز ملف الصور، حاول تاني.' : 'Could not build ZIP file.'
+      );
+    } finally {
+      setBulkDownloading(false);
     }
   };
 
@@ -379,11 +411,11 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
               <span>
                 {bulkDownloading
                   ? isAr
-                    ? `جاري ${bulkProgress.done}/${bulkProgress.total}`
-                    : `${bulkProgress.done}/${bulkProgress.total}`
+                    ? `جاري تجهيز ${bulkProgress.done}/${bulkProgress.total}`
+                    : `Zipping ${bulkProgress.done}/${bulkProgress.total}`
                   : isAr
-                  ? 'تحميل الظاهر'
-                  : 'Download Loaded'}
+                  ? 'تحميل الكل ZIP'
+                  : 'Download ZIP'}
               </span>
             </button>
           )}

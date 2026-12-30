@@ -15,7 +15,11 @@ import confetti from 'canvas-confetti';
 import { Language } from '../types';
 import { SiteConfig } from '../types/siteConfig';
 import { CHRISTMAS_FRAMES, ChristmasFrameId } from '../types/christmasWall';
-import { downloadDecoratedCard } from '../utils/christmasCardCanvas';
+import {
+  prepareUploadedPhoto,
+  renderArchiveSnapshotAndPng,
+  triggerPngBlobDownload,
+} from '../utils/christmasCardCanvas';
 import { saveDownloadedChristmasPhoto } from '../services/christmasPhotosDb';
 import { ChristmasDecoratedPhoto } from './ChristmasDecoratedPhoto';
 
@@ -23,25 +27,6 @@ interface ChristmasPhotoWallPageProps {
   lang: Language;
   siteConfig?: SiteConfig;
   onExitToSite: () => void;
-}
-
-function readOriginalFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('يرجى اختيار ملف صورة صحيح.'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('تعذّر قراءة الصورة.'));
-      }
-    };
-    reader.onerror = () => reject(new Error('تعذّر قراءة الصورة.'));
-    reader.readAsDataURL(file);
-  });
 }
 
 export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
@@ -52,6 +37,8 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
 
   const [imageDataUrl, setImageDataUrl] = useState('');
+  const [thumbDataUrl, setThumbDataUrl] = useState('');
+  const [sourcePhotoHash, setSourcePhotoHash] = useState('');
   const [selectedFrameId, setSelectedFrameId] = useState<ChristmasFrameId>('snowy_slate_gifts');
   const [photoZoom, setPhotoZoom] = useState(1.02);
   const [photoOffsetX, setPhotoOffsetX] = useState(0);
@@ -76,8 +63,11 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
     setError('');
     setIsReading(true);
     try {
-      const dataUrl = await readOriginalFileAsDataUrl(file);
-      setImageDataUrl(dataUrl);
+      const prepared = await prepareUploadedPhoto(file);
+      setImageDataUrl(prepared.hdDataUrl);
+      setThumbDataUrl(prepared.thumbDataUrl);
+      setSourcePhotoHash(prepared.sourcePhotoHash);
+      lastArchivedKeyRef.current = '';
       setPhotoZoom(1.02);
       setPhotoOffsetX(0);
       setPhotoOffsetY(0);
@@ -127,25 +117,31 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
     setError('');
     setIsDownloading(true);
     try {
-      const archiveKey = `${selectedFrameId}|${photoZoom.toFixed(2)}|${photoOffsetX}|${photoOffsetY}|${imageDataUrl.length}|${imageDataUrl.slice(-40)}`;
-      const snapshotDataUrl = await downloadDecoratedCard({
+      const archiveKey = `${sourcePhotoHash}|${selectedFrameId}|${photoZoom.toFixed(2)}|${photoOffsetX}|${photoOffsetY}`;
+      const { snapshotDataUrl, pngBlob } = await renderArchiveSnapshotAndPng({
         imageDataUrl,
         frameId: selectedFrameId,
         photoZoom,
         photoOffsetX,
         photoOffsetY,
       });
+
+      // Commit to Firestore FIRST before triggering file download (mobile browsers can suspend tabs on download!)
       if (snapshotDataUrl && lastArchivedKeyRef.current !== archiveKey) {
         try {
           await saveDownloadedChristmasPhoto({
             frameId: selectedFrameId,
             cardImageDataUrl: snapshotDataUrl,
+            sourcePhotoHash: sourcePhotoHash || undefined,
           });
           lastArchivedKeyRef.current = archiveKey;
         } catch (err) {
           console.error('Could not archive downloaded Christmas card:', err);
         }
       }
+
+      triggerPngBlobDownload(pngBlob);
+
       confetti({
         particleCount: 38,
         spread: 55,
@@ -312,6 +308,9 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
                   onClick={(e) => {
                     e.stopPropagation();
                     setImageDataUrl('');
+                    setThumbDataUrl('');
+                    setSourcePhotoHash('');
+                    lastArchivedKeyRef.current = '';
                   }}
                   aria-label={isAr ? 'حذف الصورة' : 'Remove photo'}
                   className="w-8 h-8 rounded-full bg-[#F5F2EC] text-[#7E1D24] hover:bg-red-50 flex items-center justify-center shrink-0 cursor-pointer"
@@ -353,7 +352,7 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
                     )}
 
                     <ChristmasDecoratedPhoto
-                      imageDataUrl={imageDataUrl}
+                      imageDataUrl={thumbDataUrl || imageDataUrl}
                       frameId={frame.id}
                       photoZoom={photoZoom}
                       photoOffsetX={photoOffsetX}

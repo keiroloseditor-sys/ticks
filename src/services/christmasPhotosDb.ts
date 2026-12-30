@@ -4,7 +4,6 @@ import {
   doc,
   DocumentData,
   getCountFromServer,
-  getDocFromServer,
   getDocs,
   getDocsFromServer,
   limit,
@@ -26,6 +25,7 @@ export interface SavedChristmasPhoto {
   createdAt: string;
   createdAtMs: number;
   contentHash: string;
+  sourcePhotoHash?: string;
 }
 
 export interface ChristmasPhotosPageResult {
@@ -74,11 +74,12 @@ function computeFallbackHash(input: string): string {
   return `${part1}${part2}${lenHex}`.slice(0, 32).padEnd(24, '0');
 }
 
-export async function computePhotoContentHash(cardImageDataUrl: string): Promise<string> {
+export async function computeHexHash(input: string | ArrayBuffer): Promise<string> {
   try {
-    if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
-      const encoded = new TextEncoder().encode(cardImageDataUrl);
-      const digest = await crypto.subtle.digest('SHA-256', encoded);
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const buffer =
+        typeof input === 'string' ? new TextEncoder().encode(input) : new Uint8Array(input);
+      const digest = await crypto.subtle.digest('SHA-256', buffer);
       const bytes = Array.from(new Uint8Array(digest));
       return bytes
         .slice(0, 16)
@@ -88,7 +89,15 @@ export async function computePhotoContentHash(cardImageDataUrl: string): Promise
   } catch {
     // Fallback below
   }
-  return computeFallbackHash(cardImageDataUrl);
+  const str =
+    typeof input === 'string'
+      ? input
+      : Array.from(new Uint8Array(input).slice(0, 4096)).join(',') + `:${input.byteLength}`;
+  return computeFallbackHash(str);
+}
+
+export async function computePhotoContentHash(cardImageDataUrl: string): Promise<string> {
+  return computeHexHash(cardImageDataUrl);
 }
 
 function isTransientError(err: unknown): boolean {
@@ -99,13 +108,9 @@ function isTransientError(err: unknown): boolean {
     msg.includes('offline') ||
     msg.includes('network') ||
     msg.includes('failed to fetch') ||
-    msg.includes('internal')
+    msg.includes('internal') ||
+    msg.includes('aborted')
   );
-}
-
-function isPermissionDeniedError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-  return msg.includes('permission-denied') || msg.includes('insufficient permissions');
 }
 
 function isHexHash(val: unknown): val is string {
@@ -115,8 +120,9 @@ function isHexHash(val: unknown): val is string {
 export async function saveDownloadedChristmasPhoto(params: {
   frameId: ChristmasFrameId;
   cardImageDataUrl: string;
+  sourcePhotoHash?: string;
 }): Promise<string> {
-  const { frameId, cardImageDataUrl } = params;
+  const { frameId, cardImageDataUrl, sourcePhotoHash } = params;
 
   if (!cardImageDataUrl || !cardImageDataUrl.startsWith('data:image/')) {
     throw new Error('Invalid image snapshot.');
@@ -126,51 +132,40 @@ export async function saveDownloadedChristmasPhoto(params: {
   }
 
   const contentHash = await computePhotoContentHash(cardImageDataUrl);
-  const deterministicId = `p_${contentHash}`;
+  const validSourceHash = isHexHash(sourcePhotoHash) ? sourcePhotoHash : undefined;
+
+  // Key by the visitor's ORIGINAL uploaded photo hash so switching frames, nudging zoom,
+  // or tapping Download 20 times ALWAYS updates ONE clean record instead of creating duplicates!
+  const deterministicId = validSourceHash ? `u_${validSourceHash}` : `p_${contentHash}`;
   const docPath = `${COLLECTION_NAME}/${deterministicId}`;
   const docRef = doc(db, COLLECTION_NAME, deterministicId);
 
-  // Check the SERVER (never stale IndexedDB cache) so a previously deleted card can be re-saved,
-  // while an already-stored identical card is never duplicated.
-  try {
-    const existing = await getDocFromServer(docRef);
-    if (existing.exists()) {
-      return deterministicId;
-    }
-  } catch {
-    // If offline/transient on pre-check, proceed to setDoc directly (rules prevent overwriting)
-  }
-
-  const payload = {
+  const payload: Record<string, unknown> = {
     frameId,
     cardImageDataUrl,
     contentHash,
     createdAt: serverTimestamp(),
     createdAtMs: Date.now(),
   };
-
-  try {
-    await setDoc(docRef, payload);
-    return deterministicId;
-  } catch (firstErr) {
-    // If the document already exists on the server, allow update: false raises permission-denied — treat as already saved (no duplicate!)
-    if (isPermissionDeniedError(firstErr)) {
-      return deterministicId;
-    }
-    if (isTransientError(firstErr)) {
-      await new Promise((resolve) => window.setTimeout(resolve, 650));
-      try {
-        await setDoc(docRef, payload);
-        return deterministicId;
-      } catch (retryErr) {
-        if (isPermissionDeniedError(retryErr)) {
-          return deterministicId;
-        }
-        handleFirestoreError(retryErr, OperationType.WRITE, docPath);
-      }
-    }
-    handleFirestoreError(firstErr, OperationType.WRITE, docPath);
+  if (validSourceHash) {
+    payload.sourcePhotoHash = validSourceHash;
   }
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await setDoc(docRef, payload);
+      return deterministicId;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2 && isTransientError(err)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 450 * (attempt + 1)));
+        continue;
+      }
+      break;
+    }
+  }
+  handleFirestoreError(lastErr, OperationType.WRITE, docPath);
 }
 
 export async function listChristmasPhotosPage(options?: {
@@ -178,6 +173,7 @@ export async function listChristmasPhotosPage(options?: {
   cursor?: QueryDocumentSnapshot<DocumentData> | null;
   knownDataUrls?: Set<string>;
   knownIds?: Set<string>;
+  knownSourceHashes?: Set<string>;
 }): Promise<ChristmasPhotosPageResult> {
   const pageSize = Math.max(1, Math.min(60, Math.floor(options?.pageSize ?? CHRISTMAS_PHOTOS_PAGE_SIZE)));
   const cursor = options?.cursor ?? null;
@@ -190,11 +186,10 @@ export async function listChristmasPhotosPage(options?: {
 
   let snap;
   try {
-    // Always fetch fresh from server so deleted photos never linger and new photos always appear immediately
     snap = await getDocsFromServer(q);
   } catch (firstError) {
     if (isTransientError(firstError)) {
-      await new Promise((resolve) => window.setTimeout(resolve, 550));
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
       try {
         snap = await getDocsFromServer(q);
       } catch {
@@ -209,12 +204,33 @@ export async function listChristmasPhotosPage(options?: {
     }
   }
 
+  // Safety net: if ordered query returned 0 on the first page (e.g. legacy docs lacking createdAt field),
+  // perform one unordered read so NO photo is ever silently invisible.
+  if (!cursor && snap.docs.length === 0) {
+    try {
+      const unordered = await getDocsFromServer(query(collection(db, COLLECTION_NAME), limit(pageSize)));
+      if (unordered.docs.length > 0) {
+        snap = unordered;
+      }
+    } catch {
+      // Keep original empty snapshot
+    }
+  }
+
+  // First sort newest-first so deduplication ALWAYS keeps the freshest copy of each photo
+  const rawDocs = [...snap.docs].sort((a, b) => {
+    const aMs = extractCreatedAt(a.data() as Record<string, unknown>).ms;
+    const bMs = extractCreatedAt(b.data() as Record<string, unknown>).ms;
+    return bMs - aMs;
+  });
+
   const seenIds = new Set<string>(options?.knownIds ?? []);
   const seenExactDataUrls = new Set<string>(options?.knownDataUrls ?? []);
+  const seenSourceHashes = new Set<string>(options?.knownSourceHashes ?? []);
   const photos: SavedChristmasPhoto[] = [];
   const duplicateIds: string[] = [];
 
-  for (const docSnap of snap.docs) {
+  for (const docSnap of rawDocs) {
     const data = docSnap.data() as Record<string, unknown>;
     const imageUrl =
       typeof data.cardImageDataUrl === 'string'
@@ -225,14 +241,20 @@ export async function listChristmasPhotosPage(options?: {
 
     if (!imageUrl || !imageUrl.startsWith('data:image/')) continue;
 
-    // Exact byte-for-byte duplicate check — zero risk of false positives between distinct photos
-    if (seenIds.has(docSnap.id) || seenExactDataUrls.has(imageUrl)) {
+    const srcHash = isHexHash(data.sourcePhotoHash) ? data.sourcePhotoHash : undefined;
+
+    if (
+      seenIds.has(docSnap.id) ||
+      seenExactDataUrls.has(imageUrl) ||
+      (srcHash && seenSourceHashes.has(srcHash))
+    ) {
       duplicateIds.push(docSnap.id);
       continue;
     }
 
     seenIds.add(docSnap.id);
     seenExactDataUrls.add(imageUrl);
+    if (srcHash) seenSourceHashes.add(srcHash);
 
     const { iso, ms } = extractCreatedAt(data);
     const contentHash = isHexHash(data.contentHash)
@@ -248,10 +270,10 @@ export async function listChristmasPhotosPage(options?: {
       createdAt: iso,
       createdAtMs: ms,
       contentHash,
+      sourcePhotoHash: srcHash,
     });
   }
 
-  // Deterministic newest-first ordering
   photos.sort((a, b) => b.createdAtMs - a.createdAtMs);
 
   const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;

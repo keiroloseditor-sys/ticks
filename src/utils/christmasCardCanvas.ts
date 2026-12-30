@@ -1428,12 +1428,108 @@ export async function renderDecoratedCardPng(params: RenderCardParams): Promise<
   return blob;
 }
 
-export async function downloadDecoratedCard(params: RenderCardParams): Promise<string> {
+export interface PreparedUploadedPhoto {
+  hdDataUrl: string;
+  thumbDataUrl: string;
+  sourcePhotoHash: string;
+}
+
+export async function prepareUploadedPhoto(file: File): Promise<PreparedUploadedPhoto> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('يرجى اختيار ملف صورة صحيح.');
+  }
+
+  // Deterministic SHA-256 fingerprint of the ORIGINAL uploaded file bytes
+  const rawBuffer = await file.arrayBuffer();
+  let sourcePhotoHash = '';
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', rawBuffer);
+      sourcePhotoHash = Array.from(new Uint8Array(digest))
+        .slice(0, 16)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    sourcePhotoHash = '';
+  }
+  if (!sourcePhotoHash) {
+    const view = new Uint8Array(rawBuffer);
+    let h1 = 0xdeadbeef ^ view.length;
+    let h2 = 0x41c6ce57 ^ view.length;
+    const step = Math.max(1, Math.floor(view.length / 4096));
+    for (let i = 0; i < view.length; i += step) {
+      const b = view[i];
+      h1 = Math.imul(h1 ^ b, 2654435761);
+      h2 = Math.imul(h2 ^ b, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    sourcePhotoHash =
+      (h2 >>> 0).toString(16).padStart(8, '0') +
+      (h1 >>> 0).toString(16).padStart(8, '0') +
+      (view.length >>> 0).toString(16).padStart(8, '0');
+  }
+
+  const blobUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(blobUrl);
+    const iw = img.naturalWidth || img.width;
+    const ih = img.naturalHeight || img.height;
+
+    // 1. Crisp HD normalized image (max 1600px edge, ~250-450 KB instead of 10-15 MB!)
+    const hdScale = Math.min(1, 1600 / Math.max(iw, ih));
+    const hdW = Math.max(1, Math.round(iw * hdScale));
+    const hdH = Math.max(1, Math.round(ih * hdScale));
+    const hdCanvas = document.createElement('canvas');
+    hdCanvas.width = hdW;
+    hdCanvas.height = hdH;
+    const hdCtx = hdCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    if (!hdCtx) throw new Error('Canvas unavailable');
+    hdCtx.fillStyle = '#FFFFFF';
+    hdCtx.fillRect(0, 0, hdW, hdH);
+    hdCtx.imageSmoothingEnabled = true;
+    hdCtx.imageSmoothingQuality = 'high';
+    hdCtx.drawImage(img, 0, 0, hdW, hdH);
+    const hdDataUrl = hdCanvas.toDataURL('image/jpeg', 0.92);
+
+    // 2. Tiny fast thumbnail (max 300px edge, ~15 KB) for the 16 frame selector cards -> 25x less RAM!
+    const thScale = Math.min(1, 300 / Math.max(hdW, hdH));
+    const thW = Math.max(1, Math.round(hdW * thScale));
+    const thH = Math.max(1, Math.round(hdH * thScale));
+    const thCanvas = document.createElement('canvas');
+    thCanvas.width = thW;
+    thCanvas.height = thH;
+    const thCtx = thCanvas.getContext('2d', { willReadFrequently: true, alpha: false });
+    let thumbDataUrl = hdDataUrl;
+    if (thCtx) {
+      thCtx.fillStyle = '#FFFFFF';
+      thCtx.fillRect(0, 0, thW, thH);
+      thCtx.imageSmoothingEnabled = true;
+      thCtx.imageSmoothingQuality = 'high';
+      thCtx.drawImage(hdCanvas, 0, 0, thW, thH);
+      thumbDataUrl = thCanvas.toDataURL('image/jpeg', 0.78);
+    }
+
+    hdCanvas.width = 0;
+    hdCanvas.height = 0;
+    thCanvas.width = 0;
+    thCanvas.height = 0;
+
+    return { hdDataUrl, thumbDataUrl, sourcePhotoHash };
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
+export async function renderArchiveSnapshotAndPng(
+  params: RenderCardParams
+): Promise<{ snapshotDataUrl: string; pngBlob: Blob }> {
   const meta = getChristmasFrameMeta(params.frameId);
   await ensureFontsReady();
   const userImg = await loadImage(params.imageDataUrl);
 
-  // 1. Render crisp corruption-proof archive snapshot FIRST (small CPU canvas, ~25ms)
+  // 1. Render crisp corruption-proof archive snapshot (small CPU canvas, ~25ms)
   let snapshotDataUrl = '';
   try {
     snapshotDataUrl = renderCleanArchiveSnapshot(meta, userImg, params);
@@ -1441,13 +1537,13 @@ export async function downloadDecoratedCard(params: RenderCardParams): Promise<s
     snapshotDataUrl = '';
   }
 
-  // 2. Render crisp high-resolution print-quality PNG (1800x2400 CPU-backed — zero GPU tile glitches!)
+  // 2. Render crisp high-resolution print-quality PNG (1800x2400 CPU-backed)
   const exportCanvas = document.createElement('canvas');
   exportCanvas.width = 1800;
   exportCanvas.height = 2400;
   paintCardToCanvas(exportCanvas, meta, userImg, params);
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
+  const pngBlob = await new Promise<Blob>((resolve, reject) => {
     exportCanvas.toBlob(
       (b) => {
         if (b) resolve(b);
@@ -1461,6 +1557,10 @@ export async function downloadDecoratedCard(params: RenderCardParams): Promise<s
   exportCanvas.width = 0;
   exportCanvas.height = 0;
 
+  return { snapshotDataUrl, pngBlob };
+}
+
+export function triggerPngBlobDownload(blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -1473,6 +1573,10 @@ export async function downloadDecoratedCard(params: RenderCardParams): Promise<s
     link.remove();
     URL.revokeObjectURL(url);
   }, 8000);
+}
 
+export async function downloadDecoratedCard(params: RenderCardParams): Promise<string> {
+  const { snapshotDataUrl, pngBlob } = await renderArchiveSnapshotAndPng(params);
+  triggerPngBlobDownload(pngBlob);
   return snapshotDataUrl;
 }
