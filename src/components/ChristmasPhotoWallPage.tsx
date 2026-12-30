@@ -62,6 +62,8 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
   const [error, setError] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isDownloadingRef = useRef(false);
+  const lastArchivedKeyRef = useRef('');
   const dragStateRef = useRef<{
     startX: number;
     startY: number;
@@ -120,9 +122,12 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
       fileInputRef.current?.click();
       return;
     }
+    if (isDownloadingRef.current) return;
+    isDownloadingRef.current = true;
     setError('');
     setIsDownloading(true);
     try {
+      const archiveKey = `${selectedFrameId}|${photoZoom.toFixed(2)}|${photoOffsetX}|${photoOffsetY}|${imageDataUrl.length}|${imageDataUrl.slice(-40)}`;
       const snapshotDataUrl = await downloadDecoratedCard({
         imageDataUrl,
         frameId: selectedFrameId,
@@ -130,12 +135,13 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
         photoOffsetX,
         photoOffsetY,
       });
-      if (snapshotDataUrl) {
+      if (snapshotDataUrl && lastArchivedKeyRef.current !== archiveKey) {
         try {
           await saveDownloadedChristmasPhoto({
             frameId: selectedFrameId,
             cardImageDataUrl: snapshotDataUrl,
           });
+          lastArchivedKeyRef.current = archiveKey;
         } catch (err) {
           console.error('Could not archive downloaded Christmas card:', err);
         }
@@ -151,6 +157,7 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
         isAr ? 'تعذّر تحميل الصورة، حاول مرة أخرى.' : 'Could not download image.'
       );
     } finally {
+      isDownloadingRef.current = false;
       setIsDownloading(false);
     }
   };

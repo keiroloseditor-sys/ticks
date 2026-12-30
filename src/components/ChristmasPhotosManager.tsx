@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   Download,
   Image as ImageIcon,
   Loader2,
@@ -11,7 +12,8 @@ import {
 import { Language } from '../types';
 import {
   deleteChristmasPhoto,
-  listChristmasPhotos,
+  deleteDuplicateChristmasPhotos,
+  listChristmasPhotosDetailed,
   SavedChristmasPhoto,
 } from '../services/christmasPhotosDb';
 
@@ -23,7 +25,7 @@ interface ChristmasPhotosManagerProps {
 
 function formatPhotoDate(iso: string, isAr: boolean): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
+  if (Number.isNaN(d.getTime()) || d.getTime() === 0) return '—';
   try {
     return d.toLocaleString(isAr ? 'ar-EG' : 'en-US', {
       day: 'numeric',
@@ -36,13 +38,50 @@ function formatPhotoDate(iso: string, isAr: boolean): string {
   }
 }
 
-function triggerPhotoDownload(photo: SavedChristmasPhoto) {
+function dataUrlToBlob(dataUrl: string): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Malformed data URL');
+  }
+  const header = dataUrl.slice(0, commaIdx);
+  const base64 = dataUrl.slice(commaIdx + 1).replace(/\s/g, '');
+  const mimeMatch = header.match(/data:([^;]+)/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+
+  const binaryStr = window.atob(base64);
+  const len = binaryStr.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryStr.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+function getFileExtensionFromDataUrl(dataUrl: string): string {
+  if (dataUrl.startsWith('data:image/png')) return 'png';
+  if (dataUrl.startsWith('data:image/webp')) return 'webp';
+  return 'jpg';
+}
+
+function triggerReliablePhotoDownload(photo: SavedChristmasPhoto): void {
+  const blob = dataUrlToBlob(photo.cardImageDataUrl);
+  const ext = getFileExtensionFromDataUrl(photo.cardImageDataUrl);
+  const safeId = photo.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'card';
+  const objectUrl = URL.createObjectURL(blob);
+
   const link = document.createElement('a');
-  link.href = photo.cardImageDataUrl;
-  link.download = `christmas-card-${photo.id}.jpg`;
+  link.href = objectUrl;
+  link.download = `christmas-card-${safeId}.${ext}`;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
-  link.remove();
+
+  // Wait before removing link and revoking URL so Safari/Firefox/mobile WebViews complete the save reliably
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  }, 6000);
 }
 
 export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
@@ -53,20 +92,47 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
   const isAr = lang === 'ar';
 
   const [photos, setPhotos] = useState<SavedChristmasPhoto[]>([]);
+  const [duplicateIds, setDuplicateIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [cleaningDuplicates, setCleaningDuplicates] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [previewPhoto, setPreviewPhoto] = useState<SavedChristmasPhoto | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadedId, setDownloadedId] = useState<string | null>(null);
+  const [brokenIds, setBrokenIds] = useState<Record<string, boolean>>({});
+
+  const onCountChangeRef = useRef(onCountChange);
+  const onNotifyRef = useRef(onNotify);
+  const loadReqIdRef = useRef(0);
+  const downloadedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    onCountChangeRef.current = onCountChange;
+    onNotifyRef.current = onNotify;
+  }, [onCountChange, onNotify]);
+
+  useEffect(() => {
+    return () => {
+      if (downloadedTimerRef.current) window.clearTimeout(downloadedTimerRef.current);
+    };
+  }, []);
 
   const loadPhotos = useCallback(async () => {
+    const reqId = ++loadReqIdRef.current;
     setLoading(true);
     setError('');
     try {
-      const items = await listChristmasPhotos(120);
-      setPhotos(items);
-      onCountChange?.(items.length);
+      const { photos: uniquePhotos, duplicateIds: extraDupIds } =
+        await listChristmasPhotosDetailed(150);
+      if (reqId !== loadReqIdRef.current) return;
+      setPhotos(uniquePhotos);
+      setDuplicateIds(extraDupIds);
+      setBrokenIds({});
+      onCountChangeRef.current?.(uniquePhotos.length);
     } catch (err) {
+      if (reqId !== loadReqIdRef.current) return;
       console.error(err);
       setError(
         isAr
@@ -74,9 +140,11 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
           : 'Could not load Christmas photos from database.'
       );
     } finally {
-      setLoading(false);
+      if (reqId === loadReqIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [isAr, onCountChange]);
+  }, [isAr]);
 
   useEffect(() => {
     void loadPhotos();
@@ -91,21 +159,68 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [previewPhoto]);
 
+  const handleDownload = (photo: SavedChristmasPhoto) => {
+    if (brokenIds[photo.id] || downloadingId === photo.id) return;
+    setDownloadingId(photo.id);
+    try {
+      triggerReliablePhotoDownload(photo);
+      setDownloadedId(photo.id);
+      if (downloadedTimerRef.current) window.clearTimeout(downloadedTimerRef.current);
+      downloadedTimerRef.current = window.setTimeout(() => {
+        setDownloadedId((cur) => (cur === photo.id ? null : cur));
+      }, 1800);
+    } catch (err) {
+      console.error('Failed downloading Christmas photo:', err);
+      onNotifyRef.current?.(
+        'error',
+        isAr ? 'تعذّر تحميل الصورة، جرّب تحديث الصفحة وحاول تاني.' : 'Could not download photo.'
+      );
+    } finally {
+      window.setTimeout(() => {
+        setDownloadingId((cur) => (cur === photo.id ? null : cur));
+      }, 350);
+    }
+  };
+
+  const handleCleanDuplicates = async () => {
+    if (duplicateIds.length === 0 || cleaningDuplicates) return;
+    setCleaningDuplicates(true);
+    try {
+      const removed = await deleteDuplicateChristmasPhotos(duplicateIds);
+      setDuplicateIds([]);
+      onNotifyRef.current?.(
+        'success',
+        isAr
+          ? `تم حذف ${removed} صورة مكررة من القاعدة.`
+          : `Removed ${removed} duplicate photos.`
+      );
+      await loadPhotos();
+    } catch (err) {
+      console.error(err);
+      onNotifyRef.current?.(
+        'error',
+        isAr ? 'تعذّر حذف الصور المكررة.' : 'Could not remove duplicates.'
+      );
+    } finally {
+      setCleaningDuplicates(false);
+    }
+  };
+
   const handleDelete = async (photoId: string) => {
     setBusyId(photoId);
     try {
       await deleteChristmasPhoto(photoId);
       setPhotos((prev) => {
         const next = prev.filter((p) => p.id !== photoId);
-        onCountChange?.(next.length);
+        onCountChangeRef.current?.(next.length);
         return next;
       });
       setConfirmDeleteId(null);
       if (previewPhoto?.id === photoId) setPreviewPhoto(null);
-      onNotify?.('success', isAr ? 'تم حذف الصورة.' : 'Photo deleted.');
+      onNotifyRef.current?.('success', isAr ? 'تم حذف الصورة.' : 'Photo deleted.');
     } catch (err) {
       console.error(err);
-      onNotify?.('error', isAr ? 'تعذّر حذف الصورة.' : 'Could not delete photo.');
+      onNotifyRef.current?.('error', isAr ? 'تعذّر حذف الصورة.' : 'Could not delete photo.');
     } finally {
       setBusyId(null);
     }
@@ -129,22 +244,53 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadPhotos()}
-          disabled={loading}
-          className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] font-black text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60 self-start sm:self-center"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>{isAr ? 'تحديث الصور' : 'Refresh'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+          {duplicateIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void handleCleanDuplicates()}
+              disabled={cleaningDuplicates}
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border-2 border-[#111113] shadow-[3px_3px_0px_#111113] font-black text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {cleaningDuplicates ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Trash2 className="w-4 h-4" />
+              )}
+              <span>
+                {isAr
+                  ? `تنظيف المكرر (${duplicateIds.length})`
+                  : `Clean Duplicates (${duplicateIds.length})`}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void loadPhotos()}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white hover:bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] font-black text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>{isAr ? 'تحديث الصور' : 'Refresh'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Error State */}
       {error && (
-        <div className="bg-red-50 border-2 border-red-500 rounded-2xl p-4 flex items-center gap-3 text-red-900 font-bold text-xs sm:text-sm">
-          <AlertCircle className="w-5 h-5 shrink-0" />
-          <span>{error}</span>
+        <div className="bg-red-50 border-2 border-red-500 rounded-2xl p-4 flex items-center justify-between gap-3 text-red-900 font-bold text-xs sm:text-sm">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPhotos()}
+            className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-black cursor-pointer shrink-0"
+          >
+            {isAr ? 'إعادة المحاولة' : 'Retry'}
+          </button>
         </div>
       )}
 
@@ -164,8 +310,8 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
           </h3>
           <p className="text-xs sm:text-sm font-semibold text-[#111113]/60 max-w-md mx-auto">
             {isAr
-              ? 'أول ما أي حد يرفع صورته ويختار إطار ويدوس «تحميل الصورة»، هتظهر صورته بالإطار هنا فوراً.'
-              : 'As soon as a visitor downloads their framed photo, it will appear here automatically.'}
+              ? 'أول ما أي حد يرفع صورته ويختار إطار ويدوس «تحميل الصورة»، هتظهر صورته بالإطار هنا فوراً من غير تكرار.'
+              : 'As soon as a visitor downloads their framed photo, it will appear here automatically without duplicates.'}
           </p>
         </div>
       ) : (
@@ -173,6 +319,9 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
           {photos.map((photo) => {
             const isConfirming = confirmDeleteId === photo.id;
             const isBusy = busyId === photo.id;
+            const isDownloading = downloadingId === photo.id;
+            const isDownloaded = downloadedId === photo.id;
+            const isBroken = Boolean(brokenIds[photo.id]);
 
             return (
               <div
@@ -181,15 +330,28 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
               >
                 <button
                   type="button"
+                  disabled={isBroken}
                   onClick={() => setPreviewPhoto(photo)}
-                  className="block w-full aspect-[3/4] bg-[#F5F2EC] overflow-hidden cursor-pointer group"
+                  className="block w-full aspect-[3/4] bg-[#F5F2EC] overflow-hidden cursor-pointer group disabled:cursor-not-allowed"
                 >
-                  <img
-                    src={photo.cardImageDataUrl}
-                    alt={isAr ? 'صورة كريسماس محمّلة' : 'Downloaded Christmas card'}
-                    loading="lazy"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                  />
+                  {isBroken ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-[#111113]/40 p-3 text-center">
+                      <AlertCircle className="w-6 h-6" />
+                      <span className="text-[11px] font-bold">
+                        {isAr ? 'تعذّر عرض الصورة' : 'Image unavailable'}
+                      </span>
+                    </div>
+                  ) : (
+                    <img
+                      src={photo.cardImageDataUrl}
+                      alt={isAr ? 'صورة كريسماس محمّلة' : 'Downloaded Christmas card'}
+                      decoding="async"
+                      onError={() =>
+                        setBrokenIds((prev) => ({ ...prev, [photo.id]: true }))
+                      }
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    />
+                  )}
                 </button>
 
                 <div className="p-2.5 sm:p-3 border-t-2 border-[#111113] space-y-2">
@@ -220,11 +382,30 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        onClick={() => triggerPhotoDownload(photo)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-[#0E2C23] hover:bg-[#153E31] text-[#FBF7EE] text-[11px] font-black transition-colors cursor-pointer"
+                        disabled={isBroken || isDownloading}
+                        onClick={() => handleDownload(photo)}
+                        className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-black transition-colors cursor-pointer disabled:opacity-50 ${
+                          isDownloaded
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-[#0E2C23] hover:bg-[#153E31] text-[#FBF7EE]'
+                        }`}
                       >
-                        <Download className="w-3.5 h-3.5 shrink-0" />
-                        <span>{isAr ? 'تحميل' : 'Save'}</span>
+                        {isDownloading ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : isDownloaded ? (
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {isDownloaded
+                            ? isAr
+                              ? 'تم التحميل'
+                              : 'Saved'
+                            : isAr
+                            ? 'تحميل'
+                            : 'Save'}
+                        </span>
                       </button>
                       <button
                         type="button"
@@ -280,11 +461,28 @@ export const ChristmasPhotosManager: React.FC<ChristmasPhotosManagerProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => triggerPhotoDownload(previewPhoto)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0E2C23] hover:bg-[#153E31] text-white text-xs font-black cursor-pointer"
+                  disabled={downloadingId === previewPhoto.id}
+                  onClick={() => handleDownload(previewPhoto)}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-black cursor-pointer disabled:opacity-50 ${
+                    downloadedId === previewPhoto.id
+                      ? 'bg-emerald-600'
+                      : 'bg-[#0E2C23] hover:bg-[#153E31]'
+                  }`}
                 >
-                  <Download className="w-4 h-4" />
-                  <span>{isAr ? 'تحميل الصورة' : 'Download'}</span>
+                  {downloadedId === previewPhoto.id ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>
+                    {downloadedId === previewPhoto.id
+                      ? isAr
+                        ? 'تم التحميل'
+                        : 'Saved'
+                      : isAr
+                      ? 'تحميل الصورة'
+                      : 'Download'}
+                  </span>
                 </button>
                 <button
                   type="button"
