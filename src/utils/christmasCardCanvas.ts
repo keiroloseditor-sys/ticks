@@ -1169,7 +1169,60 @@ function drawCenteredArabicLines(
   }
 }
 
-export async function renderDecoratedCardPng(params: RenderCardParams): Promise<Blob> {
+function createSnapshotFromLiveCanvas(sourceCanvas: HTMLCanvasElement): string {
+  // Progressive 2-step downscale directly from live canvas: zero extra 44 MB decode, super sharp, ~40-75 KB JPEG
+  const midW = Math.min(sourceCanvas.width, 1080);
+  const midH = Math.round((sourceCanvas.height * midW) / sourceCanvas.width);
+  const targetW = Math.min(midW, 540);
+  const targetH = Math.round((midH * targetW) / midW);
+
+  const midCanvas = document.createElement('canvas');
+  midCanvas.width = midW;
+  midCanvas.height = midH;
+  const mctx = midCanvas.getContext('2d');
+  if (!mctx) return '';
+  mctx.imageSmoothingEnabled = true;
+  mctx.imageSmoothingQuality = 'high';
+  mctx.fillStyle = '#FFFFFF';
+  mctx.fillRect(0, 0, midW, midH);
+  mctx.drawImage(sourceCanvas, 0, 0, midW, midH);
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = targetW;
+  outCanvas.height = targetH;
+  const octx = outCanvas.getContext('2d');
+  if (!octx) {
+    midCanvas.width = 0;
+    midCanvas.height = 0;
+    return '';
+  }
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.fillStyle = '#FFFFFF';
+  octx.fillRect(0, 0, targetW, targetH);
+  octx.drawImage(midCanvas, 0, 0, targetW, targetH);
+
+  // Release intermediate buffer right away
+  midCanvas.width = 0;
+  midCanvas.height = 0;
+
+  let dataUrl = outCanvas.toDataURL('image/jpeg', 0.74);
+  if (dataUrl.length > 180_000) {
+    dataUrl = outCanvas.toDataURL('image/jpeg', 0.62);
+  }
+  if (dataUrl.length > 280_000) {
+    dataUrl = outCanvas.toDataURL('image/jpeg', 0.5);
+  }
+
+  outCanvas.width = 0;
+  outCanvas.height = 0;
+  return dataUrl;
+}
+
+async function renderDecoratedCardInternal(
+  params: RenderCardParams,
+  includeSnapshot: boolean
+): Promise<{ blob: Blob; snapshotDataUrl: string }> {
   const meta = getChristmasFrameMeta(params.frameId);
   const w = meta.exportWidth;
   const h = meta.exportHeight;
@@ -1324,74 +1377,53 @@ export async function renderDecoratedCardPng(params: RenderCardParams): Promise<
   ctx.fillText(LOCKED_BOTTOM_LINE2_AR, w / 2, line2Y, w * 0.7);
   ctx.restore();
 
-  return new Promise<Blob>((resolve, reject) => {
+  // Create lightweight JPEG archive snapshot BEFORE releasing the canvas (zero extra image decode!)
+  let snapshotDataUrl = '';
+  if (includeSnapshot) {
+    try {
+      snapshotDataUrl = createSnapshotFromLiveCanvas(canvas);
+    } catch {
+      snapshotDataUrl = '';
+    }
+  }
+
+  const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
-      (blob) => {
-        if (blob) resolve(blob);
+      (b) => {
+        if (b) resolve(b);
         else reject(new Error('Failed to generate PNG'));
       },
       'image/png',
       1.0
     );
   });
+
+  // Free large canvas memory immediately (critical on mobile Safari / Android)
+  canvas.width = 0;
+  canvas.height = 0;
+
+  return { blob, snapshotDataUrl };
 }
 
-async function createCompressedSnapshotFromBlob(blob: Blob): Promise<string> {
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const img = await loadImage(objectUrl);
-    const maxW = 720;
-    const scale = Math.min(1, maxW / img.width);
-    const targetW = Math.round(img.width * scale);
-    const targetH = Math.round(img.height * scale);
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return '';
-
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, 0, targetW, targetH);
-
-    // Try high clarity first, then step down quality if needed to stay compact for Firestore
-    let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-    if (dataUrl.length > 360_000) {
-      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-    }
-    if (dataUrl.length > 520_000) {
-      const small = document.createElement('canvas');
-      small.width = Math.round(targetW * 0.78);
-      small.height = Math.round(targetH * 0.78);
-      const sctx = small.getContext('2d');
-      if (sctx) {
-        sctx.fillStyle = '#FFFFFF';
-        sctx.fillRect(0, 0, small.width, small.height);
-        sctx.drawImage(canvas, 0, 0, small.width, small.height);
-        dataUrl = small.toDataURL('image/jpeg', 0.62);
-      }
-    }
-    return dataUrl;
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+export async function renderDecoratedCardPng(params: RenderCardParams): Promise<Blob> {
+  const { blob } = await renderDecoratedCardInternal(params, false);
+  return blob;
 }
 
 export async function downloadDecoratedCard(params: RenderCardParams): Promise<string> {
-  const blob = await renderDecoratedCardPng(params);
+  const { blob, snapshotDataUrl } = await renderDecoratedCardInternal(params, true);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = `christmas-card-${Date.now()}.png`;
+  link.rel = 'noopener';
+  link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+  window.setTimeout(() => {
+    link.remove();
+    URL.revokeObjectURL(url);
+  }, 8000);
 
-  try {
-    return await createCompressedSnapshotFromBlob(blob);
-  } catch {
-    return '';
-  }
+  return snapshotDataUrl;
 }

@@ -8,7 +8,7 @@ service cloud.firestore {
 
     function isValidChristmasPhoto(data) {
       return data.keys().hasAll(['frameId', 'cardImageDataUrl', 'createdAt'])
-        && data.keys().hasOnly(['frameId', 'cardImageDataUrl', 'createdAt'])
+        && data.keys().hasOnly(['frameId', 'cardImageDataUrl', 'contentHash', 'createdAt', 'createdAtMs'])
         && data.frameId is string
         && data.frameId.size() >= 1
         && data.frameId.size() <= 64
@@ -16,6 +16,8 @@ service cloud.firestore {
         && data.cardImageDataUrl.size() >= 20
         && data.cardImageDataUrl.size() <= 750000
         && data.cardImageDataUrl.matches('^data:image/.*')
+        && (!('contentHash' in data) || (data.contentHash is string && data.contentHash.size() >= 16 && data.contentHash.size() <= 64 && data.contentHash.matches('^[a-fA-F0-9]+$')))
+        && (!('createdAtMs' in data) || (data.createdAtMs is int && data.createdAtMs > 0))
         && data.createdAt is timestamp;
     }
 

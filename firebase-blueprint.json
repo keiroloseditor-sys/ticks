@@ -179,7 +179,9 @@
       "properties": {
         "frameId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Selected Christmas frame style ID." },
         "cardImageDataUrl": { "type": "string", "maxLength": 750000, "description": "Compressed JPEG data URL of the completed framed card safely under Firestore document limit." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of download." }
+        "contentHash": { "type": "string", "minLength": 16, "maxLength": 64, "description": "Deterministic SHA-256 hex digest preventing duplicate records." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of download." },
+        "createdAtMs": { "type": "number", "description": "Numeric epoch milliseconds timestamp for stable ordering." }
       },
       "required": ["frameId", "cardImageDataUrl", "createdAt"]
     }

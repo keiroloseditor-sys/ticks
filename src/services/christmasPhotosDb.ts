@@ -2,14 +2,18 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   getCountFromServer,
-  getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   Timestamp,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
@@ -20,26 +24,38 @@ export interface SavedChristmasPhoto {
   frameId: ChristmasFrameId;
   cardImageDataUrl: string;
   createdAt: string;
+  createdAtMs: number;
   contentHash: string;
 }
 
-export interface ChristmasPhotosListResult {
+export interface ChristmasPhotosPageResult {
   photos: SavedChristmasPhoto[];
   duplicateIds: string[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
 }
 
 const COLLECTION_NAME = 'christmas_photos';
 const MAX_STORED_DATA_URL_LEN = 750_000; // safely well below Firestore's 1 MiB doc limit
-const DEFAULT_QUERY_LIMIT = 150;
+export const CHRISTMAS_PHOTOS_PAGE_SIZE = 24;
 
-function toIsoString(val: unknown): string {
-  if (val instanceof Timestamp) {
-    return val.toDate().toISOString();
+function extractCreatedAt(data: Record<string, unknown>): { iso: string; ms: number } {
+  const msVal = data.createdAtMs;
+  const tsVal = data.createdAt;
+  if (typeof msVal === 'number' && Number.isFinite(msVal) && msVal > 0) {
+    return { iso: new Date(msVal).toISOString(), ms: msVal };
   }
-  if (typeof val === 'string' && val.trim()) {
-    return val;
+  if (tsVal instanceof Timestamp) {
+    const ms = tsVal.toMillis();
+    return { iso: tsVal.toDate().toISOString(), ms };
   }
-  return new Date(0).toISOString();
+  if (typeof tsVal === 'string' && tsVal.trim()) {
+    const parsed = Date.parse(tsVal);
+    if (!Number.isNaN(parsed)) {
+      return { iso: new Date(parsed).toISOString(), ms: parsed };
+    }
+  }
+  return { iso: new Date(0).toISOString(), ms: 0 };
 }
 
 function computeFallbackHash(input: string): string {
@@ -55,7 +71,7 @@ function computeFallbackHash(input: string): string {
   const part1 = (h2 >>> 0).toString(16).padStart(8, '0');
   const part2 = (h1 >>> 0).toString(16).padStart(8, '0');
   const lenHex = (input.length >>> 0).toString(16).padStart(8, '0');
-  return `${part1}${part2}${lenHex}`;
+  return `${part1}${part2}${lenHex}`.slice(0, 32).padEnd(24, '0');
 }
 
 export async function computePhotoContentHash(cardImageDataUrl: string): Promise<string> {
@@ -75,30 +91,25 @@ export async function computePhotoContentHash(cardImageDataUrl: string): Promise
   return computeFallbackHash(cardImageDataUrl);
 }
 
-function quickContentSignature(dataUrl: string): string {
-  const len = dataUrl.length;
-  const mid = Math.floor(len / 2);
-  const q1 = Math.floor(len / 4);
-  const q3 = Math.floor((len * 3) / 4);
-  return [
-    len,
-    dataUrl.slice(0, 80),
-    dataUrl.slice(q1, q1 + 64),
-    dataUrl.slice(mid, mid + 64),
-    dataUrl.slice(q3, q3 + 64),
-    dataUrl.slice(Math.max(0, len - 80)),
-  ].join('|');
-}
-
-function isTransientFirestoreError(err: unknown): boolean {
+function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
   return (
     msg.includes('unavailable') ||
     msg.includes('deadline-exceeded') ||
     msg.includes('offline') ||
     msg.includes('network') ||
-    msg.includes('failed to fetch')
+    msg.includes('failed to fetch') ||
+    msg.includes('internal')
   );
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes('permission-denied') || msg.includes('insufficient permissions');
+}
+
+function isHexHash(val: unknown): val is string {
+  return typeof val === 'string' && val.length >= 16 && val.length <= 64 && /^[a-fA-F0-9]+$/.test(val);
 }
 
 export async function saveDownloadedChristmasPhoto(params: {
@@ -117,58 +128,93 @@ export async function saveDownloadedChristmasPhoto(params: {
   const contentHash = await computePhotoContentHash(cardImageDataUrl);
   const deterministicId = `p_${contentHash}`;
   const docPath = `${COLLECTION_NAME}/${deterministicId}`;
+  const docRef = doc(db, COLLECTION_NAME, deterministicId);
 
+  // Check the SERVER (never stale IndexedDB cache) so a previously deleted card can be re-saved,
+  // while an already-stored identical card is never duplicated.
   try {
-    const docRef = doc(db, COLLECTION_NAME, deterministicId);
-    // Avoid creating duplicate entries or rewriting an identical archived card
-    const existing = await getDoc(docRef);
+    const existing = await getDocFromServer(docRef);
     if (existing.exists()) {
       return deterministicId;
     }
+  } catch {
+    // If offline/transient on pre-check, proceed to setDoc directly (rules prevent overwriting)
+  }
 
-    await setDoc(docRef, {
-      frameId,
-      cardImageDataUrl,
-      createdAt: serverTimestamp(),
-    });
+  const payload = {
+    frameId,
+    cardImageDataUrl,
+    contentHash,
+    createdAt: serverTimestamp(),
+    createdAtMs: Date.now(),
+  };
+
+  try {
+    await setDoc(docRef, payload);
     return deterministicId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, docPath);
+  } catch (firstErr) {
+    // If the document already exists on the server, allow update: false raises permission-denied — treat as already saved (no duplicate!)
+    if (isPermissionDeniedError(firstErr)) {
+      return deterministicId;
+    }
+    if (isTransientError(firstErr)) {
+      await new Promise((resolve) => window.setTimeout(resolve, 650));
+      try {
+        await setDoc(docRef, payload);
+        return deterministicId;
+      } catch (retryErr) {
+        if (isPermissionDeniedError(retryErr)) {
+          return deterministicId;
+        }
+        handleFirestoreError(retryErr, OperationType.WRITE, docPath);
+      }
+    }
+    handleFirestoreError(firstErr, OperationType.WRITE, docPath);
   }
 }
 
-export async function listChristmasPhotosDetailed(
-  maxCount: number = DEFAULT_QUERY_LIMIT
-): Promise<ChristmasPhotosListResult> {
-  const bounded = Math.max(1, Math.min(200, Math.floor(maxCount)));
-  const q = query(
-    collection(db, COLLECTION_NAME),
-    orderBy('createdAt', 'desc'),
-    limit(bounded)
-  );
+export async function listChristmasPhotosPage(options?: {
+  pageSize?: number;
+  cursor?: QueryDocumentSnapshot<DocumentData> | null;
+  knownDataUrls?: Set<string>;
+  knownIds?: Set<string>;
+}): Promise<ChristmasPhotosPageResult> {
+  const pageSize = Math.max(1, Math.min(60, Math.floor(options?.pageSize ?? CHRISTMAS_PHOTOS_PAGE_SIZE)));
+  const cursor = options?.cursor ?? null;
+
+  const baseConstraints = cursor
+    ? [orderBy('createdAt', 'desc'), startAfter(cursor), limit(pageSize)]
+    : [orderBy('createdAt', 'desc'), limit(pageSize)];
+
+  const q = query(collection(db, COLLECTION_NAME), ...baseConstraints);
 
   let snap;
   try {
-    snap = await getDocs(q);
+    // Always fetch fresh from server so deleted photos never linger and new photos always appear immediately
+    snap = await getDocsFromServer(q);
   } catch (firstError) {
-    if (isTransientFirestoreError(firstError)) {
-      await new Promise((resolve) => window.setTimeout(resolve, 700));
+    if (isTransientError(firstError)) {
+      await new Promise((resolve) => window.setTimeout(resolve, 550));
       try {
-        snap = await getDocs(q);
-      } catch (retryError) {
-        handleFirestoreError(retryError, OperationType.LIST, COLLECTION_NAME);
+        snap = await getDocsFromServer(q);
+      } catch {
+        try {
+          snap = await getDocs(q);
+        } catch (fallbackErr) {
+          handleFirestoreError(fallbackErr, OperationType.LIST, COLLECTION_NAME);
+        }
       }
     } else {
       handleFirestoreError(firstError, OperationType.LIST, COLLECTION_NAME);
     }
   }
 
-  const seenSignatures = new Set<string>();
-  const seenIds = new Set<string>();
+  const seenIds = new Set<string>(options?.knownIds ?? []);
+  const seenExactDataUrls = new Set<string>(options?.knownDataUrls ?? []);
   const photos: SavedChristmasPhoto[] = [];
   const duplicateIds: string[] = [];
 
-  snap.forEach((docSnap) => {
+  for (const docSnap of snap.docs) {
     const data = docSnap.data() as Record<string, unknown>;
     const imageUrl =
       typeof data.cardImageDataUrl === 'string'
@@ -177,16 +223,21 @@ export async function listChristmasPhotosDetailed(
         ? data.imageDataUrl
         : '';
 
-    if (!imageUrl || !imageUrl.startsWith('data:image/')) return;
+    if (!imageUrl || !imageUrl.startsWith('data:image/')) continue;
 
-    const sig = quickContentSignature(imageUrl);
-    if (seenIds.has(docSnap.id) || seenSignatures.has(sig)) {
+    // Exact byte-for-byte duplicate check — zero risk of false positives between distinct photos
+    if (seenIds.has(docSnap.id) || seenExactDataUrls.has(imageUrl)) {
       duplicateIds.push(docSnap.id);
-      return;
+      continue;
     }
 
     seenIds.add(docSnap.id);
-    seenSignatures.add(sig);
+    seenExactDataUrls.add(imageUrl);
+
+    const { iso, ms } = extractCreatedAt(data);
+    const contentHash = isHexHash(data.contentHash)
+      ? data.contentHash
+      : await computePhotoContentHash(imageUrl);
 
     photos.push({
       id: docSnap.id,
@@ -194,19 +245,19 @@ export async function listChristmasPhotosDetailed(
         ? data.frameId
         : 'snowy_slate_gifts') as ChristmasFrameId,
       cardImageDataUrl: imageUrl,
-      createdAt: toIsoString(data.createdAt),
-      contentHash: sig,
+      createdAt: iso,
+      createdAtMs: ms,
+      contentHash,
     });
-  });
+  }
 
-  return { photos, duplicateIds };
-}
+  // Deterministic newest-first ordering
+  photos.sort((a, b) => b.createdAtMs - a.createdAtMs);
 
-export async function listChristmasPhotos(
-  maxCount: number = DEFAULT_QUERY_LIMIT
-): Promise<SavedChristmasPhoto[]> {
-  const { photos } = await listChristmasPhotosDetailed(maxCount);
-  return photos;
+  const lastDoc = snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null;
+  const hasMore = snap.docs.length === pageSize;
+
+  return { photos, duplicateIds, lastDoc, hasMore };
 }
 
 export async function getChristmasPhotosCount(): Promise<number> {
