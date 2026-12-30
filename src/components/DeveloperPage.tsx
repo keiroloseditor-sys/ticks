@@ -72,6 +72,8 @@ import {
 } from '../services/bookingsDb';
 import { downloadStandaloneWebsiteHtml } from '../utils/exportStandaloneHtml';
 import { formatBookedAtDisplay, sortBookingsByLatest } from '../utils/exportBookings';
+import { getChristmasPhotosCount } from '../services/christmasPhotosDb';
+import { ChristmasPhotosManager } from './ChristmasPhotosManager';
 import { DevLoginScreen } from './dev/DevLoginScreen';
 import { DevExportsTab } from './dev/DevExportsTab';
 import { ConfigSnapshot, DevBackupsTab } from './dev/DevBackupsTab';
@@ -92,6 +94,7 @@ type DevSection =
   | 'program-form'
   | 'admin-scanner'
   | 'bookings-master'
+  | 'christmas-photos'
   | 'exports-tools'
   | 'themes'
   | 'backups'
@@ -146,6 +149,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   });
 
   const [activeSection, setActiveSection] = useState<DevSection>('overview');
+  const [christmasPhotosCount, setChristmasPhotosCount] = useState<number>(0);
   const [draft, setDraft] = useState<SiteConfig>(siteConfig);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -249,6 +253,11 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     );
     return () => unsub();
   }, [isAuthenticated, event, isAr]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void getChristmasPhotosCount().then(setChristmasPhotosCount);
+  }, [isAuthenticated]);
 
   const updateDraft = useCallback((updater: (prev: SiteConfig) => SiteConfig) => {
     setDraft((prev) => updater(prev));
@@ -786,6 +795,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       items: [
         { id: 'overview', labelAr: 'الملخص والتحليلات', labelEn: 'Overview', icon: <LayoutGrid className="w-4 h-4 shrink-0" /> },
         { id: 'bookings-master', labelAr: 'كل الحجوزات', labelEn: 'All Bookings', icon: <Database className="w-4 h-4 shrink-0" />, badge: bookings.length },
+        { id: 'christmas-photos', labelAr: 'صور الكريسماس', labelEn: 'Christmas Photos', icon: <Camera className="w-4 h-4 shrink-0" />, badge: christmasPhotosCount },
       ],
     },
     {
@@ -812,6 +822,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   const allCommands: CommandItem[] = [
     { id: 'go-overview', labelAr: 'افتح الملخص والتحليلات', labelEn: 'Open Overview', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('overview') },
     { id: 'go-bookings', labelAr: 'افتح جدول كل الحجوزات', labelEn: 'Open All Bookings', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('bookings-master') },
+    { id: 'go-christmas-photos', labelAr: 'افتح أرشيف صور الكريسماس', labelEn: 'Open Christmas Photos', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('christmas-photos') },
     { id: 'go-copy', labelAr: 'عدّل كلام ومواعيد الموقع', labelEn: 'Edit Site Text & Dates', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('booking-site') },
     { id: 'go-form', labelAr: 'عدّل الفقرات والمناطق وخانات الحجز', labelEn: 'Edit Program & Areas', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('program-form') },
     { id: 'go-admin', labelAr: 'الباسوردات وإعدادات الإدارة والماسح', labelEn: 'Passwords & Admin', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('admin-scanner') },
@@ -2810,6 +2821,17 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
                   </button>
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* ==================== CHRISTMAS PHOTOS ARCHIVE ==================== */}
+          {activeSection === 'christmas-photos' && (
+            <div key="christmas-photos" className="anim-step-in">
+              <ChristmasPhotosManager
+                lang={lang}
+                onCountChange={setChristmasPhotosCount}
+                onNotify={showBanner}
+              />
             </div>
           )}
 

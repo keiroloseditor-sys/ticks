@@ -174,24 +174,14 @@
     },
     "ChristmasPhoto": {
       "title": "ChristmasPhoto",
-      "description": "Community Christmas Photo Wall entry storing a compressed visitor portrait, chosen Christmas house/tree frame style, optional greeting, decorations, and like count.",
+      "description": "Private archive entry saved automatically whenever a visitor downloads their finished framed Christmas card, visible inside Admin and Developer dashboards.",
       "type": "object",
       "properties": {
-        "senderName": { "type": "string", "minLength": 2, "maxLength": 48, "description": "Visitor display name." },
-        "caption": { "type": "string", "maxLength": 140, "description": "Optional short Christmas greeting." },
-        "imageDataUrl": { "type": "string", "description": "Compressed JPEG data URL safely under Firestore document limit." },
-        "frameId": { "type": "string", "enum": ["village", "house", "tree", "classic_gold"], "description": "Selected Christmas frame theme." },
-        "snowEffect": { "type": "boolean", "description": "Gentle snowfall overlay toggle." },
-        "warmLights": { "type": "boolean", "description": "Warm fairy string lights overlay toggle." },
-        "showTreeHouseAccent": { "type": "boolean", "description": "Corner miniature Christmas house & tree accent toggle." },
-        "photoZoom": { "type": "number", "description": "Photo zoom factor (1.0 - 2.0)." },
-        "photoOffsetX": { "type": "number", "description": "Horizontal photo position offset (-50 to 50)." },
-        "photoOffsetY": { "type": "number", "description": "Vertical photo position offset (-50 to 50)." },
-        "likesCount": { "type": "number", "description": "Total community hearts." },
-        "ownerToken": { "type": "string", "description": "Anonymous client token allowing the uploader to delete their own photo." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of upload." }
+        "frameId": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Selected Christmas frame style ID." },
+        "cardImageDataUrl": { "type": "string", "maxLength": 750000, "description": "Compressed JPEG data URL of the completed framed card safely under Firestore document limit." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of download." }
       },
-      "required": ["senderName", "imageDataUrl", "frameId", "createdAt"]
+      "required": ["frameId", "cardImageDataUrl", "createdAt"]
     }
   },
   "firestore": {
@@ -205,7 +195,7 @@
     },
     "/christmas_photos/{photoId}": {
       "schema": { "$ref": "#/entities/ChristmasPhoto" },
-      "description": "Stores shared decorated photos displayed on the Christmas Photo Wall page."
+      "description": "Stores finished framed Christmas cards downloaded by visitors for review and download in Admin and Developer dashboards."
     }
   }
 }

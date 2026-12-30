@@ -2,8 +2,47 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if true;
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChristmasPhoto(data) {
+      return data.keys().hasAll(['frameId', 'cardImageDataUrl', 'createdAt'])
+        && data.keys().hasOnly(['frameId', 'cardImageDataUrl', 'createdAt'])
+        && data.frameId is string
+        && data.frameId.size() >= 1
+        && data.frameId.size() <= 64
+        && data.cardImageDataUrl is string
+        && data.cardImageDataUrl.size() >= 20
+        && data.cardImageDataUrl.size() <= 750000
+        && data.cardImageDataUrl.matches('^data:image/.*')
+        && data.createdAt is timestamp;
+    }
+
+    match /test/{docId} {
+      allow read: if isValidId(docId);
+      allow write: if false;
+    }
+
+    match /site_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create, update: if isValidId(configId);
+      allow delete: if false;
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(bookingId);
+    }
+
+    match /christmas_photos/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if true;
+      allow create: if isValidId(photoId) && isValidChristmasPhoto(request.resource.data);
+      allow update: if false;
+      allow delete: if isValidId(photoId);
     }
   }
 }

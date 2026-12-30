@@ -1336,7 +1336,49 @@ export async function renderDecoratedCardPng(params: RenderCardParams): Promise<
   });
 }
 
-export async function downloadDecoratedCard(params: RenderCardParams): Promise<void> {
+async function createCompressedSnapshotFromBlob(blob: Blob): Promise<string> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadImage(objectUrl);
+    const maxW = 720;
+    const scale = Math.min(1, maxW / img.width);
+    const targetW = Math.round(img.width * scale);
+    const targetH = Math.round(img.height * scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    // Try high clarity first, then step down quality if needed to stay compact for Firestore
+    let dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    if (dataUrl.length > 360_000) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+    }
+    if (dataUrl.length > 520_000) {
+      const small = document.createElement('canvas');
+      small.width = Math.round(targetW * 0.78);
+      small.height = Math.round(targetH * 0.78);
+      const sctx = small.getContext('2d');
+      if (sctx) {
+        sctx.fillStyle = '#FFFFFF';
+        sctx.fillRect(0, 0, small.width, small.height);
+        sctx.drawImage(canvas, 0, 0, small.width, small.height);
+        dataUrl = small.toDataURL('image/jpeg', 0.62);
+      }
+    }
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+export async function downloadDecoratedCard(params: RenderCardParams): Promise<string> {
   const blob = await renderDecoratedCardPng(params);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -1346,4 +1388,10 @@ export async function downloadDecoratedCard(params: RenderCardParams): Promise<v
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+
+  try {
+    return await createCompressedSnapshotFromBlob(blob);
+  } catch {
+    return '';
+  }
 }

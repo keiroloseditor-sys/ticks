@@ -16,6 +16,7 @@ import { Language } from '../types';
 import { SiteConfig } from '../types/siteConfig';
 import { CHRISTMAS_FRAMES, ChristmasFrameId } from '../types/christmasWall';
 import { downloadDecoratedCard } from '../utils/christmasCardCanvas';
+import { saveDownloadedChristmasPhoto } from '../services/christmasPhotosDb';
 import { ChristmasDecoratedPhoto } from './ChristmasDecoratedPhoto';
 
 interface ChristmasPhotoWallPageProps {
@@ -122,13 +123,23 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
     setError('');
     setIsDownloading(true);
     try {
-      await downloadDecoratedCard({
+      const snapshotDataUrl = await downloadDecoratedCard({
         imageDataUrl,
         frameId: selectedFrameId,
         photoZoom,
         photoOffsetX,
         photoOffsetY,
       });
+      if (snapshotDataUrl) {
+        try {
+          await saveDownloadedChristmasPhoto({
+            frameId: selectedFrameId,
+            cardImageDataUrl: snapshotDataUrl,
+          });
+        } catch (err) {
+          console.error('Could not archive downloaded Christmas card:', err);
+        }
+      }
       confetti({
         particleCount: 38,
         spread: 55,

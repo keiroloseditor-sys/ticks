@@ -10,6 +10,7 @@ import {
   FileDown,
   FileSpreadsheet,
   FileText,
+  Image as ImageIcon,
   Link2,
   Loader2,
   Lock,
@@ -40,6 +41,8 @@ import {
   formatBookedAtDisplay,
   sortBookingsByLatest,
 } from '../utils/exportBookings';
+import { getChristmasPhotosCount } from '../services/christmasPhotosDb';
+import { ChristmasPhotosManager } from './ChristmasPhotosManager';
 
 function toEnglishDigits(input: string): string {
   return input
@@ -68,7 +71,7 @@ interface AdminPageProps {
   siteConfig?: SiteConfig;
 }
 
-type AdminTab = 'list' | 'event-day';
+type AdminTab = 'list' | 'event-day' | 'christmas-photos';
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   event,
@@ -106,6 +109,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [listError, setListError] = useState('');
+  const [christmasPhotosCount, setChristmasPhotosCount] = useState<number>(0);
 
   // Separate search queries for Registrations tab and Event Day tab
   const [listSearchQuery, setListSearchQuery] = useState('');
@@ -204,6 +208,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       unsubscribe();
     };
   }, [isAdminAuthenticated, event, isAr]);
+
+  useEffect(() => {
+    if (!isAdminAuthenticated) return;
+    void getChristmasPhotosCount().then(setChristmasPhotosCount);
+  }, [isAdminAuthenticated]);
 
   const handleToggleCheckIn = useCallback(
     async (booking: Booking, nextCheckedIn: boolean) => {
@@ -633,7 +642,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           </div>
         </div>
 
-        {/* Separated Tabs: Registrations List vs Event Day */}
+        {/* Separated Tabs: Registrations List vs Event Day vs Christmas Photos */}
         <div className="bg-[#1B1B1F] border-t border-white/10">
           <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2 grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
             {adminCfg.showListTab && (
@@ -681,6 +690,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('christmas-photos')}
+              className={`col-span-2 sm:col-span-1 min-h-[44px] px-3 sm:px-5 py-2.5 sm:py-3 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 sm:gap-2.5 transition-all cursor-pointer ${
+                activeTab === 'christmas-photos'
+                  ? 'bg-[#0E2C23] text-[#FACC15] border border-[#FACC15]/50 shadow-[0_3px_0_#071813]'
+                  : 'bg-white/5 text-white/80 hover:bg-white/10'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4 shrink-0" />
+              <span className="truncate">{isAr ? 'صور الكريسماس' : 'Christmas Photos'}</span>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-black tabular-nums shrink-0 ${
+                  activeTab === 'christmas-photos'
+                    ? 'bg-[#FACC15] text-[#111113]'
+                    : 'bg-white/15 text-white'
+                }`}
+              >
+                {christmasPhotosCount}
+              </span>
+            </button>
           </div>
         </div>
       </header>
@@ -1102,7 +1133,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </>
             )}
           </>
-        ) : (
+        ) : activeTab === 'event-day' ? (
           /* ================= PAGE 2: EVENT DAY, STANDALONE SCANNER LINK, IN-PAGE SEARCH & ATTENDANCE STATS ================= */
           <div className="space-y-6">
             {/* Professional Event Day Hero Banner with Top-Left Standalone Scanner Exit Link */}
@@ -1445,6 +1476,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               </div>
             </div>
           </div>
+        ) : (
+          /* ================= PAGE 3: CHRISTMAS PHOTOS ARCHIVE ================= */
+          <ChristmasPhotosManager
+            lang={lang}
+            onCountChange={setChristmasPhotosCount}
+            onNotify={showBanner}
+          />
         )}
       </main>
 
