@@ -74,6 +74,9 @@ import { downloadStandaloneWebsiteHtml } from '../utils/exportStandaloneHtml';
 import { formatBookedAtDisplay, sortBookingsByLatest } from '../utils/exportBookings';
 import { getChristmasPhotosCount } from '../services/christmasPhotosDb';
 import { ChristmasPhotosManager } from './ChristmasPhotosManager';
+import { NewYearCelebrationOverlay } from './NewYearCelebrationOverlay';
+import { ChristmasPromoModal } from './ChristmasPromoModal';
+import { NEW_YEAR_TARGET_MS } from './NewYearCountdownBanner';
 import { DevLoginScreen } from './dev/DevLoginScreen';
 import { DevExportsTab } from './dev/DevExportsTab';
 import { ConfigSnapshot, DevBackupsTab } from './dev/DevBackupsTab';
@@ -97,6 +100,7 @@ type DevSection =
   | 'christmas-photos'
   | 'exports-tools'
   | 'themes'
+  | 'festive'
   | 'backups'
   | 'diagnostics';
 
@@ -161,6 +165,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
   // Quick Command Palette, Live Preview, Share QR, Ticket Inspector
   const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isDevCelebrationPreviewOpen, setIsDevCelebrationPreviewOpen] = useState(false);
+  const [isDevPromoPreviewOpen, setIsDevPromoPreviewOpen] = useState(false);
   const [shareQrTarget, setShareQrTarget] = useState<{ title: string; url: string } | null>(null);
   const [inspectedBooking, setInspectedBooking] = useState<Booking | null>(null);
 
@@ -804,6 +810,7 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
       items: [
         { id: 'booking-site', labelAr: 'كلام ومواعيد الموقع', labelEn: 'Site Text & Dates', icon: <Globe className="w-4 h-4 shrink-0" /> },
         { id: 'program-form', labelAr: 'الفقرات والاستمارة', labelEn: 'Program & Form', icon: <Sliders className="w-4 h-4 shrink-0" /> },
+        { id: 'festive', labelAr: 'الأجواء الاحتفالية', labelEn: 'Festive Controls', icon: <Sparkles className="w-4 h-4 shrink-0" /> },
         { id: 'themes', labelAr: 'الألوان والشكل', labelEn: 'Colors & Theme', icon: <Palette className="w-4 h-4 shrink-0" /> },
       ],
     },
@@ -828,6 +835,8 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
     { id: 'go-admin', labelAr: 'الباسوردات وإعدادات الإدارة والماسح', labelEn: 'Passwords & Admin', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('admin-scanner') },
     { id: 'go-exports', labelAr: 'تصدير Excel وكشف الحضور والملفات', labelEn: 'Excel & Attendance Exports', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('exports-tools') },
     { id: 'go-themes', labelAr: 'تغيير ألوان الموقع', labelEn: 'Themes & Colors', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('themes') },
+    { id: 'go-festive', labelAr: 'التحكم في الأجواء الاحتفالية ومعاينتها', labelEn: 'Festive Controls & Preview', hintAr: 'قسم', hintEn: 'Tab', onRun: () => setActiveSection('festive') },
+    { id: 'act-preview-celebration', labelAr: 'معاينة احتفالية 2027 (للمبرمج فقط)', labelEn: 'Preview 2027 Celebration', hintAr: 'أكشن', hintEn: 'Action', onRun: () => setIsDevCelebrationPreviewOpen(true) },
     { id: 'go-backups', labelAr: 'النسخ الاحتياطي وسجل التغييرات', labelEn: 'Backups & Diff', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('backups') },
     { id: 'go-diag', labelAr: 'فحص Firebase وتعديل JSON', labelEn: 'Diagnostics & JSON', hintAr: 'أداة', hintEn: 'Tool', onRun: () => setActiveSection('diagnostics') },
     { id: 'act-preview', labelAr: 'معاينة شكل الموقع قبل الحفظ', labelEn: 'Open Live Preview', hintAr: 'أكشن', hintEn: 'Action', onRun: () => setIsPreviewOpen(true) },
@@ -2949,6 +2958,165 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
             </div>
           )}
 
+          {/* ==================== FESTIVE & NEW YEAR CONTROLS ==================== */}
+          {activeSection === 'festive' && (
+            <div key="festive" className="anim-step-in space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-black text-[#111113]">
+                    {isAr ? 'الأجواء الاحتفالية ورأس السنة 2027' : 'Festive & New Year 2027 Controls'}
+                  </h2>
+                  <p className="text-xs sm:text-sm font-semibold text-[#111113]/65 mt-0.5">
+                    {isAr
+                      ? 'تحكم كامل في ظهور العداد واحتفالية 2027 وإعلان شجرة الكريسماس، مع معاينة حصرية ليك فقط.'
+                      : 'Control the countdown, 2027 celebration, and Christmas promo live, with developer-only previews.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveConfig(draft, isAr ? 'تحديث إعدادات الأجواء الاحتفالية' : 'Updated festive settings')}
+                  disabled={savingConfig}
+                  className="btn-brutal px-4 py-2.5 rounded-xl bg-[#FACC15] text-[#111113] border-2 border-[#111113] shadow-brutal-sm font-black text-xs flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {savingConfig ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  <span>{isAr ? 'حفظ التعديلات' : 'Save Changes'}</span>
+                </button>
+              </div>
+
+              {/* Live Visitor Status Summary Card */}
+              <div className="bg-[#0E2C23] text-[#FAF6EE] border-2 border-[#111113] rounded-2xl shadow-brutal p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#EBD392]">
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span>{isAr ? 'اللي الزوار شايفينه دلوقتي' : 'Current Visitor Experience'}</span>
+                  </div>
+                  <p className="text-sm sm:text-base font-black text-[#FAF6EE]">
+                    {!draft.festive.newYearCelebrationEnabled
+                      ? isAr
+                        ? 'الاحتفالية مقفولة تماماً ومش هتظهر حتى بعد الساعة 12.'
+                        : 'Celebration is disabled and will not appear even after midnight.'
+                      : draft.festive.forceShowNewYearCelebration
+                      ? isAr
+                        ? 'الاحتفالية ظاهرة الآن فوراً لأي حد يفتح الموقع.'
+                        : 'Celebration is forced ON right now for all visitors.'
+                      : Date.now() >= NEW_YEAR_TARGET_MS
+                      ? isAr
+                        ? 'العداد خلص — الاحتفالية بتظهر تلقائياً لكل زائر جديد.'
+                        : 'Countdown finished — celebration auto-shows to every visitor.'
+                      : isAr
+                      ? 'الاحتفالية مستنية العداد يخلص عند 12 منتصف الليل (بتوقيت القاهرة).'
+                      : 'Celebration is armed to launch automatically at Cairo midnight.'}
+                  </p>
+                  <p className="text-xs font-semibold text-[#FAF6EE]/75">
+                    {draft.festive.showNewYearCountdown
+                      ? isAr
+                        ? 'عداد رأس السنة ظاهر أعلى الصفحة الرئيسية.'
+                        : 'New Year countdown banner is visible on the homepage.'
+                      : isAr
+                        ? 'عداد رأس السنة مخفي حالياً من الصفحة الرئيسية.'
+                        : 'New Year countdown banner is currently hidden.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsDevCelebrationPreviewOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#EBD392] hover:bg-[#F5E2AA] text-[#0E2C23] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] text-xs font-black cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-4 h-4 shrink-0" />
+                    <span>{isAr ? 'عاين احتفالية 2027' : 'Preview 2027 Show'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsDevPromoPreviewOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#153E31] hover:bg-[#1C5140] text-[#FAF6EE] border border-[#EBD392]/50 text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <Eye className="w-4 h-4 shrink-0" />
+                    <span>{isAr ? 'عاين إعلان الشجرة' : 'Preview Tree Promo'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Controls Grid */}
+              <div className="bg-white border-2 border-[#111113] rounded-2xl shadow-brutal p-5 space-y-4">
+                <h3 className="text-sm font-black text-[#111113]">
+                  {isAr ? 'مفاتيح التشغيل والإخفاء (تتحدث مباشرة لكل الناس بعد الحفظ)' : 'Visibility & Automation Switches'}
+                </h3>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <SwitchTile
+                    title={isAr ? 'إظهار عداد رأس السنة 2027' : 'Show New Year Countdown Banner'}
+                    desc={
+                      isAr
+                        ? 'إظهار أو إخفاء شريط العد التنازلي الأخضر والذهبي أعلى الصفحة الرئيسية'
+                        : 'Show or hide the evergreen & gold countdown banner at the top of the homepage'
+                    }
+                    checked={draft.festive.showNewYearCountdown}
+                    onChange={(v) =>
+                      updateDraft((c) => ({ ...c, festive: { ...c.festive, showNewYearCountdown: v } }))
+                    }
+                  />
+
+                  <SwitchTile
+                    title={isAr ? 'تفعيل احتفالية رأس السنة 2027' : 'Enable 2027 Celebration Overlay'}
+                    desc={
+                      isAr
+                        ? 'تشغيل أو إيقاف الاحتفالية تماماً (لو مقفولة مش هتظهر حتى بعد ما العداد يخلص)'
+                        : 'Master switch for the celebration overlay (when OFF it never auto-opens)'
+                    }
+                    checked={draft.festive.newYearCelebrationEnabled}
+                    onChange={(v) =>
+                      updateDraft((c) => ({
+                        ...c,
+                        festive: {
+                          ...c.festive,
+                          newYearCelebrationEnabled: v,
+                          forceShowNewYearCelebration: v ? c.festive.forceShowNewYearCelebration : false,
+                        },
+                      }))
+                    }
+                  />
+
+                  <SwitchTile
+                    title={isAr ? 'إظهار الاحتفالية الآن لكل الزوار' : 'Force Show Celebration Now'}
+                    desc={
+                      isAr
+                        ? 'يظهرها فوراً لأي حد يدخل الموقع دلوقتي حتى قبل الساعة 12 (لو مقفول بتظهر تلقائي بعد العداد)'
+                        : 'Shows immediately to all visitors even before midnight'
+                    }
+                    checked={draft.festive.forceShowNewYearCelebration}
+                    dangerIfOn={true}
+                    onChange={(v) =>
+                      updateDraft((c) => ({
+                        ...c,
+                        festive: {
+                          ...c.festive,
+                          forceShowNewYearCelebration: v,
+                          newYearCelebrationEnabled: v ? true : c.festive.newYearCelebrationEnabled,
+                        },
+                      }))
+                    }
+                  />
+
+                  <SwitchTile
+                    title={isAr ? 'إظهار شاشة إعلان شجرة الكريسماس' : 'Show Christmas Tree Promo Modal'}
+                    desc={
+                      isAr
+                        ? 'تظهر بعد تخطي الاحتفالية (أو أول الدخول قبل العداد) — تقدر تخفيها في أي وقت'
+                        : 'Shown after skipping the celebration (or on entry before midnight)'
+                    }
+                    checked={draft.festive.showChristmasPromo}
+                    onChange={(v) =>
+                      updateDraft((c) => ({ ...c, festive: { ...c.festive, showChristmasPromo: v } }))
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ==================== 8. BACKUPS & SNAPSHOTS ==================== */}
           {activeSection === 'backups' && (
             <DevBackupsTab
@@ -3609,6 +3777,20 @@ export const DeveloperPage: React.FC<DeveloperPageProps> = ({
           </div>
         </div>
       )}
+
+      {/* Developer-Only Exclusive Festive Previews */}
+      <NewYearCelebrationOverlay
+        isOpen={isDevCelebrationPreviewOpen}
+        lang={lang}
+        onClose={() => setIsDevCelebrationPreviewOpen(false)}
+      />
+
+      <ChristmasPromoModal
+        isOpen={isDevPromoPreviewOpen}
+        lang={lang}
+        onSkip={() => setIsDevPromoPreviewOpen(false)}
+        onGoToTree={() => setIsDevPromoPreviewOpen(false)}
+      />
 
       {/* Footer */}
       <footer className="bg-[#EFECE6] text-[#111113] border-t-2 border-[#111113] py-4 sm:py-5 px-4 sm:px-8 mt-auto">

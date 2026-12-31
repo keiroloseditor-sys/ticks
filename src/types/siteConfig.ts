@@ -133,5 +133,11 @@ export interface SiteConfig {
     preset: SiteThemePreset;
     showHeaderLangSwitch: boolean;
   };
+  festive: {
+    showNewYearCountdown: boolean;
+    newYearCelebrationEnabled: boolean;
+    forceShowNewYearCelebration: boolean;
+    showChristmasPromo: boolean;
+  };
   updatedAt?: string;
 }

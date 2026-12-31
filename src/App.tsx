@@ -33,6 +33,7 @@ export default function App() {
   });
 
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [hasLoadedSiteConfig, setHasLoadedSiteConfig] = useState<boolean>(false);
   const [totalBookingsCount, setTotalBookingsCount] = useState<number>(0);
 
   const [events] = useState<EventItem[]>(INITIAL_EVENTS);
@@ -148,17 +149,11 @@ export default function App() {
     !initialIsChristmasWall &&
     !initialTicketCode;
 
-  const isAlreadyNewYear = Date.now() >= NEW_YEAR_TARGET_MS;
-
-  const [showChristmasPromo, setShowChristmasPromo] = useState<boolean>(
-    isPublicLanding && !isAlreadyNewYear
-  );
-  const [showNewYearCelebration, setShowNewYearCelebration] =
-    useState<boolean>(isPublicLanding && isAlreadyNewYear);
-  const showPromoAfterIntroRef = useRef<boolean>(isPublicLanding && isAlreadyNewYear);
-  const hasTriggeredAutoCelebrationRef = useRef<boolean>(
-    isPublicLanding && isAlreadyNewYear
-  );
+  const [showChristmasPromo, setShowChristmasPromo] = useState<boolean>(false);
+  const [showNewYearCelebration, setShowNewYearCelebration] = useState<boolean>(false);
+  const showPromoAfterIntroRef = useRef<boolean>(false);
+  const hasTriggeredAutoCelebrationRef = useRef<boolean>(false);
+  const didRunInitialEntranceRef = useRef<boolean>(false);
 
   const handleCloseNewYearCelebration = useCallback(() => {
     setShowNewYearCelebration(false);
@@ -168,24 +163,97 @@ export default function App() {
     }
   }, []);
 
-  const handleTriggerNewYearCelebration = useCallback((autoTriggered: boolean) => {
-    if (autoTriggered) {
-      if (hasTriggeredAutoCelebrationRef.current) return;
-      hasTriggeredAutoCelebrationRef.current = true;
-    } else {
-      showPromoAfterIntroRef.current = false;
-    }
-    setShowChristmasPromo(false);
-    setShowNewYearCelebration(true);
-  }, []);
+  const handleTriggerNewYearCelebration = useCallback(
+    (autoTriggered: boolean) => {
+      if (!siteConfig.festive.newYearCelebrationEnabled) return;
+      if (autoTriggered) {
+        if (hasTriggeredAutoCelebrationRef.current) return;
+        hasTriggeredAutoCelebrationRef.current = true;
+      } else {
+        showPromoAfterIntroRef.current = false;
+      }
+      setShowChristmasPromo(false);
+      setShowNewYearCelebration(true);
+    },
+    [siteConfig.festive.newYearCelebrationEnabled]
+  );
 
   // Real-time subscription to global Developer SiteConfig
   useEffect(() => {
-    const unsubscribe = subscribeToSiteConfig((cfg) => {
-      setSiteConfig(cfg);
-    });
+    const unsubscribe = subscribeToSiteConfig(
+      (cfg) => {
+        setSiteConfig(cfg);
+        setHasLoadedSiteConfig(true);
+      },
+      () => {
+        setHasLoadedSiteConfig(true);
+      }
+    );
     return () => unsubscribe();
   }, []);
+
+  // Decide the initial entrance overlay once live Firestore config arrives
+  useEffect(() => {
+    if (!hasLoadedSiteConfig || didRunInitialEntranceRef.current) return;
+    didRunInitialEntranceRef.current = true;
+    if (!isPublicLanding) return;
+
+    const festive = siteConfig.festive;
+    const shouldCelebrateNow =
+      festive.newYearCelebrationEnabled &&
+      (festive.forceShowNewYearCelebration || Date.now() >= NEW_YEAR_TARGET_MS);
+
+    if (shouldCelebrateNow) {
+      hasTriggeredAutoCelebrationRef.current = true;
+      showPromoAfterIntroRef.current = festive.showChristmasPromo;
+      setShowNewYearCelebration(true);
+      setShowChristmasPromo(false);
+    } else if (festive.showChristmasPromo) {
+      setShowChristmasPromo(true);
+    }
+  }, [hasLoadedSiteConfig, isPublicLanding, siteConfig.festive]);
+
+  // Reflect live disable switches immediately
+  useEffect(() => {
+    if (!siteConfig.festive.newYearCelebrationEnabled && showNewYearCelebration) {
+      showPromoAfterIntroRef.current = false;
+      setShowNewYearCelebration(false);
+    }
+  }, [siteConfig.festive.newYearCelebrationEnabled, showNewYearCelebration]);
+
+  useEffect(() => {
+    if (!siteConfig.festive.showChristmasPromo && showChristmasPromo) {
+      setShowChristmasPromo(false);
+    }
+  }, [siteConfig.festive.showChristmasPromo, showChristmasPromo]);
+
+  // Trigger midnight celebration even if the countdown banner itself is hidden
+  useEffect(() => {
+    if (
+      !hasLoadedSiteConfig ||
+      !isPublicLanding ||
+      siteConfig.festive.showNewYearCountdown ||
+      !siteConfig.festive.newYearCelebrationEnabled ||
+      hasTriggeredAutoCelebrationRef.current
+    ) {
+      return;
+    }
+    const msLeft = NEW_YEAR_TARGET_MS - Date.now();
+    if (msLeft <= 0) {
+      handleTriggerNewYearCelebration(true);
+      return;
+    }
+    const timeoutId = window.setTimeout(() => {
+      handleTriggerNewYearCelebration(true);
+    }, Math.min(msLeft, 2_147_483_647));
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    hasLoadedSiteConfig,
+    isPublicLanding,
+    siteConfig.festive.showNewYearCountdown,
+    siteConfig.festive.newYearCelebrationEnabled,
+    handleTriggerNewYearCelebration,
+  ]);
 
   // Check active registration count against maxCapacity when on public booking view
   useEffect(() => {
@@ -438,12 +506,15 @@ export default function App() {
             />
 
             <div className="flex-1 flex flex-col">
-              <div className="bg-[#EFECE6] pt-2">
-                <NewYearCountdownBanner
-                  lang={lang}
-                  onTriggerCelebration={handleTriggerNewYearCelebration}
-                />
-              </div>
+              {siteConfig.festive.showNewYearCountdown && (
+                <div className="bg-[#EFECE6] pt-2">
+                  <NewYearCountdownBanner
+                    lang={lang}
+                    celebrationEnabled={siteConfig.festive.newYearCelebrationEnabled}
+                    onTriggerCelebration={handleTriggerNewYearCelebration}
+                  />
+                </div>
+              )}
 
               <HeroBanner
                 onBookNow={() => {

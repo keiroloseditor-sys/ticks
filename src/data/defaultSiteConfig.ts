@@ -154,4 +154,10 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     preset: 'default',
     showHeaderLangSwitch: true,
   },
+  festive: {
+    showNewYearCountdown: true,
+    newYearCelebrationEnabled: true,
+    forceShowNewYearCelebration: false,
+    showChristmasPromo: true,
+  },
 };

@@ -45,11 +45,13 @@ function pad2(n: number): string {
 
 interface NewYearCountdownBannerProps {
   lang: Language;
+  celebrationEnabled?: boolean;
   onTriggerCelebration: (autoTriggered: boolean) => void;
 }
 
 export const NewYearCountdownBanner: React.FC<NewYearCountdownBannerProps> = ({
   lang,
+  celebrationEnabled = true,
   onTriggerCelebration,
 }) => {
   const isAr = lang === 'ar';
@@ -63,7 +65,7 @@ export const NewYearCountdownBanner: React.FC<NewYearCountdownBannerProps> = ({
     setRemaining(initial);
 
     // If the visitor lands right after midnight on New Year's Day (or beyond), auto-open once
-    if (initial.isNewYear && !didAutoCelebrateRef.current) {
+    if (celebrationEnabled && initial.isNewYear && !didAutoCelebrateRef.current) {
       didAutoCelebrateRef.current = true;
       onTriggerCelebration(true);
     }
@@ -71,14 +73,14 @@ export const NewYearCountdownBanner: React.FC<NewYearCountdownBannerProps> = ({
     const timer = window.setInterval(() => {
       const next = computeRemaining(Date.now());
       setRemaining(next);
-      if (next.isNewYear && !didAutoCelebrateRef.current) {
+      if (celebrationEnabled && next.isNewYear && !didAutoCelebrateRef.current) {
         didAutoCelebrateRef.current = true;
         onTriggerCelebration(true);
       }
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [onTriggerCelebration]);
+  }, [celebrationEnabled, onTriggerCelebration]);
 
   const snowSpecs = useMemo(
     () => [
@@ -194,15 +196,17 @@ export const NewYearCountdownBanner: React.FC<NewYearCountdownBannerProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onTriggerCelebration(false)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#EBD392] hover:bg-[#F5E2AA] text-[#0E2C23] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] text-xs sm:text-sm font-black transition-all cursor-pointer shrink-0 whitespace-nowrap active:translate-y-0.5"
-            >
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>{isAr ? 'شغّل الاحتفالية' : 'Play Celebration'}</span>
-              <ArrowIcon className="w-4 h-4 shrink-0" />
-            </button>
+            {celebrationEnabled && (
+              <button
+                type="button"
+                onClick={() => onTriggerCelebration(false)}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#EBD392] hover:bg-[#F5E2AA] text-[#0E2C23] border-2 border-[#111113] shadow-[3px_3px_0px_#111113] text-xs sm:text-sm font-black transition-all cursor-pointer shrink-0 whitespace-nowrap active:translate-y-0.5"
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span>{isAr ? 'شغّل الاحتفالية' : 'Play Celebration'}</span>
+                <ArrowIcon className="w-4 h-4 shrink-0" />
+              </button>
+            )}
           </div>
         ) : (
           /* ================= LIVE FINAL-HOURS COUNTDOWN STATE ================= */

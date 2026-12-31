@@ -169,6 +169,7 @@
         "scannerControl": { "type": "object", "description": "Standalone QR scanner status, closed message, manual code entry, undo, and confetti toggles." },
         "security": { "type": "object", "description": "Passwords for developer portal, admin dashboard, and scanner page." },
         "theme": { "type": "object", "description": "Active theme preset and appearance options." },
+        "festive": { "type": "object", "description": "New Year countdown visibility, 2027 celebration enable/force-show switches, and Christmas promo modal visibility." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the last developer update." }
       }
     },

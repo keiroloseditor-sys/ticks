@@ -48,6 +48,7 @@ function mergeSiteConfig(raw: Partial<SiteConfig> | undefined): SiteConfig {
     scannerControl: { ...DEFAULT_SITE_CONFIG.scannerControl, ...(raw.scannerControl || {}) },
     security: { ...DEFAULT_SITE_CONFIG.security, ...(raw.security || {}) },
     theme: { ...DEFAULT_SITE_CONFIG.theme, ...(raw.theme || {}) },
+    festive: { ...DEFAULT_SITE_CONFIG.festive, ...(raw.festive || {}) },
     updatedAt,
   };
 }
