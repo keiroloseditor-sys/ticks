@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,6 +22,8 @@ import {
 } from '../utils/christmasCardCanvas';
 import { saveDownloadedChristmasPhoto } from '../services/christmasPhotosDb';
 import { ChristmasDecoratedPhoto } from './ChristmasDecoratedPhoto';
+import { NewYearCountdownBanner } from './NewYearCountdownBanner';
+import { NewYearCelebrationOverlay } from './NewYearCelebrationOverlay';
 
 interface ChristmasPhotoWallPageProps {
   lang: Language;
@@ -31,10 +33,28 @@ interface ChristmasPhotoWallPageProps {
 
 export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
   lang,
+  siteConfig,
   onExitToSite,
 }) => {
   const isAr = lang === 'ar';
   const BackIcon = isAr ? ArrowRight : ArrowLeft;
+  const showCountdown = siteConfig?.festive?.showNewYearCountdown ?? true;
+  const celebrationEnabled = siteConfig?.festive?.newYearCelebrationEnabled ?? true;
+
+  const [showCelebration, setShowCelebration] = useState(false);
+  const didAutoCelebrateRef = useRef(false);
+
+  const handleTriggerCelebration = useCallback(
+    (autoTriggered: boolean) => {
+      if (!celebrationEnabled) return;
+      if (autoTriggered) {
+        if (didAutoCelebrateRef.current) return;
+        didAutoCelebrateRef.current = true;
+      }
+      setShowCelebration(true);
+    },
+    [celebrationEnabled]
+  );
 
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [thumbDataUrl, setThumbDataUrl] = useState('');
@@ -179,6 +199,14 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
           <div className="w-12" aria-hidden="true" />
         </div>
       </header>
+
+      {showCountdown && (
+        <NewYearCountdownBanner
+          lang={lang}
+          celebrationEnabled={celebrationEnabled}
+          onTriggerCelebration={handleTriggerCelebration}
+        />
+      )}
 
       {/* Focused Private Workspace — Upload + Visual Frames + Download ONLY */}
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
@@ -406,6 +434,12 @@ export const ChristmasPhotoWallPage: React.FC<ChristmasPhotoWallPageProps> = ({
           </div>
         </div>
       </main>
+
+      <NewYearCelebrationOverlay
+        isOpen={showCelebration && celebrationEnabled}
+        lang={lang}
+        onClose={() => setShowCelebration(false)}
+      />
     </div>
   );
 };
