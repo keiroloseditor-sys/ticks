@@ -1,4 +1,5 @@
 import { SiteConfig } from '../types/siteConfig';
+import { DEFAULT_SITE_CONFIG } from '../data/defaultSiteConfig';
 
 function escapeHtml(value: string): string {
   return String(value ?? '')
@@ -39,12 +40,40 @@ function buildFooterHtml(copyrightText: string, creditUrl: string, creditName: s
   </footer>`;
 }
 
+function miniChristmasCardSvg(variant: 'snowy' | 'ivory' | 'sage' | 'polaroid' | 'crimson'): string {
+  const palettes = {
+    snowy: { bg: '#1B2A38', border: '#EBD392', accent: '#FACC15', win: '#EAE4D8' },
+    ivory: { bg: '#F7F3EA', border: '#1E4635', accent: '#C83B45', win: '#DFD8C8' },
+    sage: { bg: '#DCE5DA', border: '#2D4F3C', accent: '#D6A84E', win: '#F4F1EA' },
+    polaroid: { bg: '#FBF8F1', border: '#B88D38', accent: '#8F1D27', win: '#E3DDD0' },
+    crimson: { bg: '#6E141D', border: '#EBD392', accent: '#FACC15', win: '#F3ECE0' },
+  }[variant];
+  return `<svg viewBox="0 0 120 160" width="100%" style="display:block;border-radius:8px;aspect-ratio:3/4;" aria-hidden="true">
+    <rect width="120" height="160" rx="8" fill="${palettes.bg}"/>
+    <rect x="6" y="6" width="108" height="148" rx="5" fill="none" stroke="${palettes.border}" stroke-width="1.2" stroke-opacity="0.7"/>
+    <circle cx="24" cy="18" r="4" fill="${palettes.accent}"/>
+    <circle cx="96" cy="18" r="4" fill="${palettes.border}"/>
+    <path d="M60 11 L62 17 L68 19 L62 21 L60 27 L58 21 L52 19 L58 17 Z" fill="${palettes.accent}"/>
+    <rect x="18" y="34" width="84" height="82" rx="6" fill="${palettes.win}" stroke="#FFFFFF" stroke-width="2"/>
+    <circle cx="60" cy="65" r="14" fill="#111113" fill-opacity="0.14"/>
+    <path d="M34 116 C34 94 86 94 86 116 Z" fill="#111113" fill-opacity="0.14"/>
+    <rect x="34" y="128" width="52" height="5" rx="2.5" fill="${palettes.border}" fill-opacity="0.65"/>
+    <rect x="26" y="138" width="68" height="5" rx="2.5" fill="${palettes.border}" fill-opacity="0.45"/>
+  </svg>`;
+}
+
 export function buildStandaloneWebsiteHtml(config: SiteConfig): string {
   const s = config.site;
   const p = config.program;
   const f = config.form;
+  const festive = { ...DEFAULT_SITE_CONFIG.festive, ...(config.festive || {}) };
   const themePreset = config.theme?.preset || 'default';
   const themeAttr = themePreset !== 'default' ? ` data-site-theme="${escapeHtml(themePreset)}"` : '';
+  const liveOrigin =
+    typeof window !== 'undefined' && /^https?:\/\//i.test(window.location.origin)
+      ? window.location.origin
+      : '';
+  const christmasWallUrl = liveOrigin ? `${liveOrigin}/christmas-wall` : '#christmas-wall';
 
   const segmentButtonsHtml = p.segments
     .map(
@@ -69,6 +98,8 @@ export function buildStandaloneWebsiteHtml(config: SiteConfig): string {
     form: f,
     program: p,
     theme: config.theme,
+    festive,
+    christmasWallUrl,
   });
 
   const footerBlock = buildFooterHtml(
@@ -88,11 +119,15 @@ export function buildStandaloneWebsiteHtml(config: SiteConfig): string {
   <meta property="og:description" content="${escapeHtml(s.welcomeDescAr)}" />
   <meta property="og:type" content="website" />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Aref+Ruqaa:wght@400;700&family=El+Messiri:wght@500;600;700&family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap" rel="stylesheet" />
 
   <!--
     ==========================================================================
     النسخة الكاملة والمطابقة 100% للموقع الرسمي — كنيسة الملاك روفائيل بالعشرين فيصل
-    تحتوي على نفس الخطوط (SF Arabic)، نفس الأنيميشن، نفس الألوان والتأثيرات،
+    تحتوي على نفس الخطوط (SF Arabic + خطوط التهنئة)، نفس الأنيميشن، نفس الألوان والتأثيرات،
+    عداد واحتفالية رأس السنة 2027، إعلان وبانر شجرة الكريسماس،
     نفس فقرات برنامج الحفلة المتحركة، نفس صفحة الحجز، ونفس كود التعريف والتذكرة.
     ==========================================================================
   -->
@@ -1051,9 +1086,148 @@ export function buildStandaloneWebsiteHtml(config: SiteConfig): string {
     }
     @media (min-width: 640px) { .maint-card-dark { padding: 32px; } }
 
+    /* ==================== 10. FESTIVE CALLIGRAPHY, NEW YEAR & CHRISTMAS OVERLAYS ==================== */
+    .font-christmas-ruqaa { font-family: 'Aref Ruqaa', 'Amiri', serif !important; }
+    .font-christmas-el-messiri { font-family: 'El Messiri', 'Cairo', sans-serif !important; }
+    .font-christmas-amiri { font-family: 'Amiri', 'Times New Roman', serif !important; }
+    .font-christmas-plex { font-family: 'IBM Plex Sans Arabic', 'Cairo', sans-serif !important; }
+
+    @keyframes backdropFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modalPopIn {
+      0% { opacity: 0; transform: scale(0.9) translateY(24px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .anim-backdrop-in { animation: backdropFadeIn 0.25s ease-out forwards; }
+    .anim-modal-in { animation: modalPopIn 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+
+    @keyframes newFeatureGradient {
+      0%, 100% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+    }
+    @keyframes newFeatureGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(250, 204, 21, 0.38), 0 0 3px rgba(254, 240, 138, 0.55), 2px 2px 0 #CA8A04; }
+      50% { box-shadow: 0 0 22px rgba(250, 204, 21, 0.72), 0 0 8px rgba(254, 249, 195, 0.85), 2px 2px 0 #FACC15; }
+    }
+    @keyframes newFeatureSweep {
+      0% { transform: translateX(140%) skewX(-20deg); }
+      45%, 100% { transform: translateX(-160%) skewX(-20deg); }
+    }
+    .new-feature-badge {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(120deg, #FACC15 0%, #FEF08A 32%, #FDE047 55%, #F59E0B 80%, #FACC15 100%);
+      background-size: 240% 100%;
+      animation: newFeatureGradient 4s ease infinite, newFeatureGlow 2.6s ease-in-out infinite;
+    }
+    .new-feature-badge::after {
+      content: '';
+      position: absolute;
+      top: -20%; bottom: -20%; width: 48%;
+      background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.72) 50%, transparent 100%);
+      transform: translateX(140%) skewX(-20deg);
+      animation: newFeatureSweep 3.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      pointer-events: none;
+    }
+
+    @keyframes nySnowDrift {
+      0% { transform: translate3d(0, -12px, 0); opacity: 0; }
+      15% { opacity: 0.85; }
+      85% { opacity: 0.65; }
+      100% { transform: translate3d(18px, 140px, 0); opacity: 0; }
+    }
+    @keyframes nyDigitTick {
+      0% { transform: translateY(-4px) scale(1.04); opacity: 0.65; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    @keyframes nyGoldShimmer {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+    @keyframes nyStarGlow {
+      0%, 100% { transform: scale(0.92); opacity: 0.82; }
+      50% { transform: scale(1.08); opacity: 1; }
+    }
+    .ny-snow-dot { position: absolute; top: -8px; border-radius: 9999px; background: #F5E2AA; animation: nySnowDrift linear infinite; }
+    .ny-digit-tick { animation: nyDigitTick 0.34s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .ny-gold-text {
+      background: linear-gradient(110deg, #D9AF56 0%, #FFF2C2 32%, #FACC15 55%, #C89B3C 80%, #FFF2C2 100%);
+      background-size: 200% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      animation: nyGoldShimmer 5s linear infinite;
+    }
+    .ny-star-glow { animation: nyStarGlow 2.8s ease-in-out infinite; }
+
+    .ny-banner-outer { background: #EFECE6; padding-top: 8px; }
+    .ny-banner-section { max-width: 1024px; margin: 0 auto; padding: 20px 16px 4px; width: 100%; }
+    @media (min-width: 640px) { .ny-banner-section { padding: 20px 32px 4px; } }
+    .ny-banner-card {
+      position: relative; border-radius: 16px; border: 2px solid #111113; overflow: hidden;
+      background: #0E2C23; color: #FAF6EE;
+    }
+    .ny-banner-inner {
+      position: relative; z-index: 10; padding: 20px; display: flex; flex-direction: column;
+      align-items: center; justify-content: space-between; gap: 20px;
+    }
+    @media (min-width: 768px) { .ny-banner-inner { flex-direction: row; padding: 24px 36px; } }
+    .ny-clock-row { display: flex; align-items: center; justify-content: center; gap: 8px; direction: ltr; }
+    @media (min-width: 640px) { .ny-clock-row { gap: 12px; } }
+    .ny-clock-box {
+      width: 68px; padding: 10px 0; border-radius: 12px; background: #091F18;
+      border: 1px solid rgba(235, 211, 146, 0.4); box-shadow: inset 0 1px 0 rgba(255,244,210,0.16);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    @media (min-width: 640px) { .ny-clock-box { width: 82px; padding: 12px 0; } }
+    .ny-clock-num { font-size: 26px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+    @media (min-width: 640px) { .ny-clock-num { font-size: 34px; } }
+    .ny-clock-lbl { margin-top: 6px; font-size: 10px; font-weight: 700; color: rgba(235,211,146,0.8); line-height: 1; }
+    @media (min-width: 640px) { .ny-clock-lbl { font-size: 11px; } }
+
+    .cw-banner-section { max-width: 1024px; margin: 0 auto; padding: 24px 16px 8px; width: 100%; }
+    @media (min-width: 640px) { .cw-banner-section { padding: 24px 32px 8px; } }
+    .cw-banner-card {
+      position: relative; border-radius: 16px; border: 2px solid #111113; overflow: hidden;
+      background: #0E2C23; display: grid; grid-template-columns: 1fr; align-items: center;
+    }
+    @media (min-width: 768px) { .cw-banner-card { grid-template-columns: 5fr 7fr; } }
+
+    .cp-backdrop {
+      position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+      padding: 16px; background: rgba(17, 17, 19, 0.65); backdrop-filter: blur(4px);
+    }
+    .cp-dialog {
+      position: relative; width: 100%; max-width: 460px; border-radius: 24px;
+      background: #F8F7F4; border: 2px solid #111113; overflow: hidden;
+    }
+    .cp-close-btn {
+      position: absolute; top: 14px; inset-inline-end: 14px; z-index: 30;
+      width: 36px; height: 36px; border-radius: 9999px; background: #F8F7F4; color: #111113;
+      border: 2px solid #111113; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: background-color 0.2s ease;
+    }
+    .cp-close-btn:hover { background: #FACC15; }
+
+    .ny-overlay {
+      position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column;
+      align-items: center; justify-content: space-between;
+      padding: 56px 20px max(24px, env(safe-area-inset-bottom));
+      background: #071913; overflow-y: auto; overflow-x: hidden;
+    }
+    .ny-skip-btn {
+      position: relative; z-index: 20; margin-top: 16px; flex-shrink: 0;
+      min-height: 44px; padding: 10px 36px; border-radius: 9999px;
+      background: rgba(14, 44, 35, 0.65); color: #EBD392;
+      border: 1px solid rgba(235, 211, 146, 0.45);
+      font-size: 15px; font-weight: 700; cursor: pointer; backdrop-filter: blur(4px);
+      transition: all 0.2s ease;
+    }
+    .ny-skip-btn:hover { background: #EBD392; color: #0E2C23; }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
       .scroll-reveal { opacity: 1; transform: none; }
+      .ny-snow-dot, .ny-digit-tick, .ny-gold-text, .ny-star-glow { animation: none !important; }
     }
     @media print {
       body * { visibility: hidden; }
@@ -1186,11 +1360,79 @@ ${footerBlock}
           ? `<button type="button" class="nav-link-btn" onclick="openLookupView('')">كود التعريف<span class="nav-link-bar" aria-hidden="true"></span></button>`
           : ''
       }
+      <a href="${escapeHtml(christmasWallUrl)}" class="nav-link-btn" style="text-decoration:none;color:#0F2A22;">صور الكريسماس<span class="nav-link-bar" style="background:#C99A2E;" aria-hidden="true"></span></a>
     </nav>
   </header>
 
   <!-- ==================== 2. MAIN PUBLIC LANDING PAGE ==================== -->
   <div id="publicLanding" style="display:flex;flex-direction:column;flex:1;">
+    ${
+      festive.showNewYearCountdown
+        ? `<div class="ny-banner-outer">
+      <section aria-label="العد التنازلي للسنة الجديدة 2027" class="ny-banner-section">
+        <div class="ny-banner-card shadow-brutal-md">
+          <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 25% 50%, rgba(235,211,146,0.16) 0%, rgba(14,44,35,0) 62%);"></div>
+          <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;">
+            <span class="ny-snow-dot" style="left:6%;width:3px;height:3px;animation-duration:7.5s;animation-delay:0s;"></span>
+            <span class="ny-snow-dot" style="left:16%;width:2.5px;height:2.5px;animation-duration:9.2s;animation-delay:1.8s;"></span>
+            <span class="ny-snow-dot" style="left:28%;width:3.5px;height:3.5px;animation-duration:8.1s;animation-delay:0.6s;"></span>
+            <span class="ny-snow-dot" style="left:42%;width:2px;height:2px;animation-duration:10.4s;animation-delay:3.1s;"></span>
+            <span class="ny-snow-dot" style="left:57%;width:3px;height:3px;animation-duration:7.8s;animation-delay:1.2s;"></span>
+            <span class="ny-snow-dot" style="left:70%;width:2.5px;height:2.5px;animation-duration:9.5s;animation-delay:2.4s;"></span>
+            <span class="ny-snow-dot" style="left:83%;width:3.5px;height:3.5px;animation-duration:8.4s;animation-delay:0.9s;"></span>
+            <span class="ny-snow-dot" style="left:93%;width:2.5px;height:2.5px;animation-duration:7.2s;animation-delay:3.6s;"></span>
+          </div>
+          <svg aria-hidden="true" viewBox="0 0 120 80" style="pointer-events:none;position:absolute;top:0;inset-inline-start:0;width:112px;height:auto;opacity:0.35;">
+            <path d="M-4 -4 Q30 18 68 8" stroke="#EBD392" stroke-width="1.2" fill="none"/>
+            <path d="M12 6 L2 22 M18 8 L12 28 M28 10 L26 28 M38 11 L40 27 M50 10 L56 24" stroke="#EBD392" stroke-width="1" stroke-linecap="round"/>
+            <circle cx="24" cy="14" r="2.2" fill="#B82936"/><circle cx="46" cy="12" r="2" fill="#FACC15"/>
+          </svg>
+          <svg aria-hidden="true" viewBox="0 0 120 80" style="pointer-events:none;position:absolute;bottom:0;inset-inline-end:0;width:112px;height:auto;opacity:0.3;transform:rotate(180deg);">
+            <path d="M-4 -4 Q30 18 68 8" stroke="#EBD392" stroke-width="1.2" fill="none"/>
+            <path d="M12 6 L2 22 M18 8 L12 28 M28 10 L26 28 M38 11 L40 27 M50 10 L56 24" stroke="#EBD392" stroke-width="1" stroke-linecap="round"/>
+            <circle cx="30" cy="14" r="2.2" fill="#FACC15"/>
+          </svg>
+          <div aria-hidden="true" style="position:absolute;inset-inline:0;top:0;height:2px;background:linear-gradient(90deg, transparent 0%, rgba(235,211,146,0.75) 50%, transparent 100%);"></div>
+
+          <div id="nyCountdownLive" class="ny-banner-inner">
+            <div style="text-align:center;">
+              <div style="display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;font-weight:700;color:rgba(235,211,146,0.9);margin-bottom:4px;">
+                <span>توقيت القاهرة</span><span aria-hidden="true">·</span><span>ليلة رأس السنة 2027</span>
+              </div>
+              <h2 id="nyCountdownHeading" class="font-christmas-el-messiri" style="font-size:clamp(20px,2.8vw,26px);font-weight:700;color:#FAF6EE;line-height:1.25;">الساعات الأخيرة من سنة 2026</h2>
+            </div>
+            <div id="nyClockRow" class="ny-clock-row" aria-live="off">
+              <div id="ny-cd-d-wrap" class="ny-clock-box hidden"><span id="ny-cd-d" class="ny-clock-num font-mono" style="color:#FAF6EE;">00</span><span class="ny-clock-lbl">يوم</span></div>
+              <span id="ny-cd-d-sep" aria-hidden="true" class="hidden" style="font-size:22px;font-weight:900;color:rgba(235,211,146,0.6);padding-bottom:14px;">:</span>
+              <div class="ny-clock-box"><span id="ny-cd-h" class="ny-clock-num font-mono" style="color:#FAF6EE;">00</span><span class="ny-clock-lbl">ساعة</span></div>
+              <span aria-hidden="true" style="font-size:22px;font-weight:900;color:rgba(235,211,146,0.6);padding-bottom:14px;">:</span>
+              <div class="ny-clock-box"><span id="ny-cd-m" class="ny-clock-num font-mono" style="color:#FAF6EE;">00</span><span class="ny-clock-lbl">دقيقة</span></div>
+              <span aria-hidden="true" style="font-size:22px;font-weight:900;color:rgba(235,211,146,0.6);padding-bottom:14px;">:</span>
+              <div class="ny-clock-box"><span id="ny-cd-s" class="ny-clock-num font-mono ny-digit-tick" style="color:#FACC15;">00</span><span class="ny-clock-lbl">ثانية</span></div>
+            </div>
+          </div>
+
+          <div id="nyCountdownDone" class="ny-banner-inner hidden">
+            <div style="text-align:center;">
+              <p class="font-christmas-el-messiri" style="font-size:13px;font-weight:700;color:#EBD392;margin-bottom:4px;">عيلة البابا أثناسيوس بتقولك · سنة جديدة سعيدة</p>
+              <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:12px;">
+                <span class="ny-gold-text font-mono" style="font-size:36px;font-weight:900;line-height:1;">2027</span>
+                <span class="font-christmas-ruqaa" style="font-size:30px;font-weight:700;color:#FAF6EE;">كل سنة وأنت وسطنا</span>
+              </div>
+            </div>
+            ${
+              festive.newYearCelebrationEnabled
+                ? `<button type="button" onclick="openNyCelebration(false)" class="btn-brutal shadow-brutal-sm" style="display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:12px;background:#EBD392;color:#0E2C23;border:2px solid #111113;font-size:13px;font-weight:900;cursor:pointer;white-space:nowrap;">
+              <span>شغّل الاحتفالية</span>
+            </button>`
+                : ''
+            }
+          </div>
+        </div>
+      </section>
+    </div>`
+        : ''
+    }
     <div id="top" class="hero-wrap">
       <!-- Floating Decorative Accents -->
       <span aria-hidden="true" class="anim-float-slow hero-shape-1"></span>
@@ -1401,7 +1643,89 @@ ${segmentButtonsHtml}
         : '<div style="flex:1;"></div>'
     }
 
+    <!-- ==================== CHRISTMAS WALL BANNER ==================== -->
+    <section class="cw-banner-section">
+      <div class="cw-banner-card shadow-brutal-md">
+        <div style="padding:22px;display:flex;align-items:center;justify-content:center;gap:12px;background:#091F18;">
+          <div style="width:96px;transform:rotate(-6deg);border-radius:10px;overflow:hidden;box-shadow:0 14px 26px rgba(0,0,0,0.45);">
+            ${miniChristmasCardSvg('polaroid')}
+          </div>
+          <div style="width:96px;transform:rotate(6deg) translateY(8px);border-radius:10px;overflow:hidden;box-shadow:0 14px 26px rgba(0,0,0,0.45);">
+            ${miniChristmasCardSvg('crimson')}
+          </div>
+        </div>
+        <div style="padding:24px 28px;display:flex;flex-direction:column;justify-content:center;gap:10px;text-align:right;color:#FAF6EE;">
+          <h2 style="font-size:24px;font-weight:900;line-height:1.3;">صور الكريسماس</h2>
+          <p style="font-size:14px;font-weight:500;color:rgba(250,246,238,0.85);line-height:1.6;">ارفع صورتك واختار التصميم المناسب وحمّلها مباشرة.</p>
+          <div style="padding-top:4px;">
+            <a href="${escapeHtml(christmasWallUrl)}" class="btn-brutal" style="display:inline-flex;align-items:center;gap:8px;padding:10px 20px;border-radius:12px;background:#EBD392;color:#0E2C23;text-decoration:none;font-size:14px;font-weight:900;">
+              <span>ابدأ الآن</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
 ${footerBlock}
+  </div>
+
+  <!-- ==================== CHRISTMAS PROMO MODAL ==================== -->
+  <div id="christmasPromoModal" class="cp-backdrop hidden anim-backdrop-in" role="dialog" aria-modal="true" aria-labelledby="christmas-promo-title" onclick="closeChristmasPromo()">
+    <div class="cp-dialog shadow-brutal-xl anim-modal-in" onclick="event.stopPropagation()">
+      <button type="button" onclick="closeChristmasPromo()" aria-label="تخطي الإعلان" class="cp-close-btn shadow-brutal-sm">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+      <div style="position:relative;background:#0E2C23;padding:28px 20px 24px;border-bottom:2px solid #111113;overflow:hidden;">
+        <div aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 60%, rgba(250,204,21,0.18) 0%, rgba(14,44,35,0) 70%);"></div>
+        <div style="position:relative;z-index:10;display:flex;justify-content:center;margin-bottom:20px;">
+          <span class="new-feature-badge" style="display:inline-flex;align-items:center;gap:6px;padding:4px 14px;border-radius:9999px;border:2px solid #111113;color:#111113;font-size:12px;font-weight:900;">
+            <span>إضافة جديدة</span>
+          </span>
+        </div>
+        <div style="position:relative;z-index:10;display:flex;align-items:flex-end;justify-content:center;gap:10px;padding-top:4px;">
+          <div style="width:84px;transform:rotate(-9deg) translateY(8px);border-radius:12px;border:1px solid rgba(235,211,146,0.4);background:#fff;padding:2px;box-shadow:0 14px 26px -8px rgba(0,0,0,0.5);">${miniChristmasCardSvg('ivory')}</div>
+          <div style="width:104px;z-index:10;transform:translateY(-4px);border-radius:12px;border:2px solid #FACC15;background:#fff;padding:2px;box-shadow:0 18px 36px -10px rgba(0,0,0,0.62);">${miniChristmasCardSvg('snowy')}</div>
+          <div style="width:84px;transform:rotate(9deg) translateY(8px);border-radius:12px;border:1px solid rgba(235,211,146,0.4);background:#fff;padding:2px;box-shadow:0 14px 26px -8px rgba(0,0,0,0.5);">${miniChristmasCardSvg('sage')}</div>
+        </div>
+      </div>
+      <div style="padding:26px;text-align:center;display:flex;flex-direction:column;gap:16px;">
+        <div>
+          <h2 id="christmas-promo-title" style="font-size:23px;font-weight:900;color:#111113;line-height:1.3;margin-bottom:8px;">جرّب دلوقتي وحط صورتك</h2>
+          <p style="font-size:14.5px;font-weight:600;color:rgba(17,17,19,0.75);line-height:1.65;max-width:34ch;margin:0 auto;">حط صورتك وطلّعها في شجرة الكريسماس في اجتماع البابا أثناسيوس، واختار الشكل اللي يعجبك وحمّلها فوراً.</p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;padding-top:4px;">
+          <a href="${escapeHtml(christmasWallUrl)}" class="btn-editorial" style="width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:14px 24px;border-radius:16px;font-size:15px;font-weight:900;text-decoration:none;">
+            <span>ودّيني على الشجرة</span>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+          </a>
+          <button type="button" onclick="closeChristmasPromo()" style="width:100%;padding:10px;border-radius:12px;background:transparent;border:0;font-size:13px;font-weight:700;color:rgba(17,17,19,0.65);cursor:pointer;">تخطّي</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2027 NEW YEAR CELEBRATION OVERLAY ==================== -->
+  <div id="nyCelebrationOverlay" class="ny-overlay hidden anim-backdrop-in" role="dialog" aria-modal="true" aria-labelledby="ny-celebration-heading" onclick="closeNyCelebration()">
+    <canvas id="nyFireworksCanvas" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;"></canvas>
+    <div aria-hidden="true" style="position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 48%, rgba(7,25,19,0.52) 0%, rgba(7,25,19,0.12) 55%, rgba(0,0,0,0.55) 100%);"></div>
+
+    <div onclick="event.stopPropagation()" style="position:relative;z-index:10;max-width:576px;width:100%;text-align:center;padding:24px 16px;margin:auto;" class="anim-modal-in">
+      <div style="display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:20px;">
+        <span aria-hidden="true" style="height:1px;width:72px;background:linear-gradient(90deg, transparent, rgba(235,211,146,0.75));"></span>
+        <svg aria-hidden="true" viewBox="0 0 48 48" style="width:48px;height:48px;" class="ny-star-glow">
+          <path d="M24 2 L27.5 18.5 L44 24 L27.5 29.5 L24 46 L20.5 29.5 L4 24 L20.5 18.5 Z" fill="#FACC15" stroke="#FFF2C2" stroke-width="0.9"/>
+          <circle cx="24" cy="24" r="3" fill="#FFFDF5"/>
+        </svg>
+        <span aria-hidden="true" style="height:1px;width:72px;background:linear-gradient(270deg, transparent, rgba(235,211,146,0.75));"></span>
+      </div>
+      <p class="font-christmas-el-messiri" style="font-size:16px;font-weight:700;color:#EBD392;margin-bottom:8px;">عيلة البابا أثناسيوس بتقولك</p>
+      <h2 id="ny-celebration-heading" class="ny-gold-text font-mono" style="font-size:clamp(68px,14vw,98px);font-weight:900;line-height:0.95;filter:drop-shadow(0 10px 28px rgba(0,0,0,0.55));user-select:none;">2027</h2>
+      <p class="font-christmas-ruqaa" style="font-size:clamp(38px,8vw,56px);font-weight:700;color:#FAF6EE;line-height:1.3;margin-top:4px;filter:drop-shadow(0 6px 18px rgba(0,0,0,0.55));">كل سنة وأنت وسطنا</p>
+      <p style="font-size:clamp(14px,2vw,16px);font-weight:500;color:rgba(250,246,238,0.85);line-height:1.65;max-width:38ch;margin:16px auto 0;">سنة جديدة مليانة سلام وفرح وبركة، وعيد ميلاد مجيد عليك وعلى كل حبايبك.</p>
+    </div>
+
+    <button type="button" onclick="event.stopPropagation();closeNyCelebration();" class="ny-skip-btn">تخطي</button>
   </div>
 
   <!-- ==================== 4. FULL-PAGE BOOKING VIEW (EXACT BookingModal.tsx) ==================== -->
@@ -2665,6 +2989,187 @@ ${footerBlock}
         card.appendChild(qrImg);
         mRes.appendChild(card);
       });
+    }
+    /* ----------------------------------------------------------------------
+       New Year 2027 Countdown, Live Fireworks Celebration & Promo Sequence
+       ---------------------------------------------------------------------- */
+    const NY_TARGET_MS = new Date('2027-01-01T00:00:00+02:00').getTime();
+    let nyShowPromoAfterIntro = false;
+    let nyDidAutoCelebrate = false;
+    let nyRafId = 0;
+    let nyResizeHandler = null;
+
+    function pad2(n) { return String(n).padStart(2, '0'); }
+
+    function stopNyFireworks() {
+      if (nyRafId) {
+        window.cancelAnimationFrame(nyRafId);
+        nyRafId = 0;
+      }
+      if (nyResizeHandler) {
+        window.removeEventListener('resize', nyResizeHandler);
+        nyResizeHandler = null;
+      }
+    }
+
+    function startNyFireworks() {
+      const canvas = document.getElementById('nyFireworksCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      stopNyFireworks();
+
+      const palette = ['#FACC15', '#FFF2C2', '#EBD392', '#FFFFFF', '#D6A84E', '#E14B56', '#34D399'];
+      const particles = [];
+      let w = window.innerWidth;
+      let h = window.innerHeight;
+      const resize = function () {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        w = window.innerWidth; h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr); canvas.height = Math.floor(h * dpr);
+        canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      nyResizeHandler = resize;
+      window.addEventListener('resize', nyResizeHandler);
+      resize();
+      const snow = Array.from({ length: 58 }, function () {
+        return { x: Math.random() * w, y: Math.random() * h, r: 0.9 + Math.random() * 2.1, vx: (Math.random() - 0.5) * 0.45, vy: 0.45 + Math.random() * 0.95, alpha: 0.28 + Math.random() * 0.55 };
+      });
+      const spawnBurst = function (count) {
+        for (let b = 0; b < count; b++) {
+          const cx = w * (0.14 + Math.random() * 0.72);
+          const cy = h * (0.14 + Math.random() * 0.42);
+          const color = palette[Math.floor(Math.random() * palette.length)];
+          for (let i = 0; i < 46; i++) {
+            const angle = (Math.PI * 2 * i) / 46 + (Math.random() - 0.5) * 0.14;
+            const speed = 1.6 + Math.random() * 4.4;
+            particles.push({ x: cx, y: cy, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, alpha: 1, decay: 0.01 + Math.random() * 0.012, color: i % 3 === 0 ? '#FFF7D6' : color, size: 1.4 + Math.random() * 2.1, gravity: 0.055 });
+          }
+        }
+      };
+      ctx.fillStyle = '#071913';
+      ctx.fillRect(0, 0, w, h);
+      spawnBurst(3);
+      let lastBurst = performance.now();
+      const loop = function (now) {
+        ctx.fillStyle = 'rgba(7, 25, 19, 0.26)';
+        ctx.fillRect(0, 0, w, h);
+        for (let sIdx = 0; sIdx < snow.length; sIdx++) {
+          const f = snow[sIdx];
+          f.x += f.vx; f.y += f.vy;
+          if (f.y > h + 6) { f.y = -6; f.x = Math.random() * w; }
+          if (f.x > w + 6) f.x = -6;
+          if (f.x < -6) f.x = w + 6;
+          ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 245, 214, ' + f.alpha + ')'; ctx.fill();
+        }
+        if (now - lastBurst > 1150) { lastBurst = now; spawnBurst(Math.random() > 0.55 ? 2 : 1); }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.vx *= 0.982; p.vy = p.vy * 0.982 + p.gravity;
+          p.x += p.vx; p.y += p.vy; p.alpha -= p.decay;
+          if (p.alpha <= 0.02) { particles.splice(i, 1); continue; }
+          ctx.globalAlpha = p.alpha; ctx.fillStyle = p.color;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        nyRafId = window.requestAnimationFrame(loop);
+      };
+      nyRafId = window.requestAnimationFrame(loop);
+    }
+
+    window.openNyCelebration = function (autoTriggered) {
+      const f = SITE_CONFIG.festive || {};
+      if (!f.newYearCelebrationEnabled) return;
+      if (autoTriggered && nyDidAutoCelebrate) return;
+      if (autoTriggered) nyDidAutoCelebrate = true;
+      else nyShowPromoAfterIntro = false;
+      const pm = document.getElementById('christmasPromoModal');
+      if (pm) pm.classList.add('hidden');
+      const ov = document.getElementById('nyCelebrationOverlay');
+      if (ov) {
+        ov.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+        startNyFireworks();
+      }
+    };
+
+    window.closeNyCelebration = function () {
+      stopNyFireworks();
+      const ov = document.getElementById('nyCelebrationOverlay');
+      if (ov) ov.classList.add('hidden');
+      document.body.style.overflow = '';
+      if (nyShowPromoAfterIntro) {
+        nyShowPromoAfterIntro = false;
+        const pm = document.getElementById('christmasPromoModal');
+        if (pm) pm.classList.remove('hidden');
+      }
+    };
+
+    window.closeChristmasPromo = function () {
+      const pm = document.getElementById('christmasPromoModal');
+      if (pm) pm.classList.add('hidden');
+    };
+
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        const ov = document.getElementById('nyCelebrationOverlay');
+        if (ov && !ov.classList.contains('hidden')) window.closeNyCelebration();
+        else window.closeChristmasPromo();
+      }
+    });
+
+    function updateNyCountdown() {
+      const diff = NY_TARGET_MS - Date.now();
+      const liveEl = document.getElementById('nyCountdownLive');
+      const doneEl = document.getElementById('nyCountdownDone');
+      if (diff <= 0) {
+        if (liveEl) liveEl.classList.add('hidden');
+        if (doneEl) doneEl.classList.remove('hidden');
+        if (SITE_CONFIG.festive && SITE_CONFIG.festive.newYearCelebrationEnabled && !nyDidAutoCelebrate) {
+          window.openNyCelebration(true);
+        }
+        return;
+      }
+      const d = Math.floor(diff / 86400000);
+      const h = Math.floor((diff % 86400000) / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      const s = Math.floor((diff % 60000) / 1000);
+      const dWrap = document.getElementById('ny-cd-d-wrap');
+      const dSep = document.getElementById('ny-cd-d-sep');
+      if (dWrap) dWrap.classList.toggle('hidden', d <= 0);
+      if (dSep) dSep.classList.toggle('hidden', d <= 0);
+      const dEl = document.getElementById('ny-cd-d');
+      const hEl = document.getElementById('ny-cd-h');
+      const mEl = document.getElementById('ny-cd-m');
+      const sEl = document.getElementById('ny-cd-s');
+      if (dEl) dEl.textContent = pad2(d);
+      if (hEl) hEl.textContent = pad2(h);
+      if (mEl) mEl.textContent = pad2(m);
+      if (sEl) sEl.textContent = pad2(s);
+      const head = document.getElementById('nyCountdownHeading');
+      if (head) head.textContent = diff <= 60000 ? 'اللحظات الأخيرة قبل 2027' : 'الساعات الأخيرة من سنة 2026';
+    }
+
+    if (!SITE_CONFIG.site.isMaintenanceMode) {
+      const ff = SITE_CONFIG.festive || {};
+      const shouldCelebrateNow = ff.newYearCelebrationEnabled && (ff.forceShowNewYearCelebration || Date.now() >= NY_TARGET_MS);
+      if (shouldCelebrateNow) {
+        nyDidAutoCelebrate = true;
+        nyShowPromoAfterIntro = Boolean(ff.showChristmasPromo);
+        const ov = document.getElementById('nyCelebrationOverlay');
+        if (ov) {
+          ov.classList.remove('hidden');
+          document.body.style.overflow = 'hidden';
+          startNyFireworks();
+        }
+      } else if (ff.showChristmasPromo) {
+        const pm = document.getElementById('christmasPromoModal');
+        if (pm) pm.classList.remove('hidden');
+      }
+      updateNyCountdown();
+      window.setInterval(updateNyCountdown, 1000);
     }
   </script>
 </body>
