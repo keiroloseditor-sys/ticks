@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { EventItem, Booking, Language } from './types';
 import { SiteConfig } from './types/siteConfig';
 import { INITIAL_EVENTS } from './data/events';
@@ -21,6 +21,8 @@ import { MaintenanceView } from './components/MaintenanceView';
 import { ChristmasPhotoWallPage } from './components/ChristmasPhotoWallPage';
 import { ChristmasWallBanner } from './components/ChristmasWallBanner';
 import { ChristmasPromoModal } from './components/ChristmasPromoModal';
+import { NewYearCountdownBanner, NEW_YEAR_TARGET_MS } from './components/NewYearCountdownBanner';
+import { NewYearCelebrationOverlay } from './components/NewYearCelebrationOverlay';
 import { cancelBookingInDb, getTotalBookingsCountInDb } from './services/bookingsDb';
 import { subscribeToSiteConfig } from './services/siteConfigDb';
 
@@ -139,13 +141,43 @@ export default function App() {
   const [activeDetailEvent, setActiveDetailEvent] = useState<EventItem | null>(null);
   const [activeTicketPass, setActiveTicketPass] = useState<Booking | null>(null);
   const [isMyBookingsOpen, setIsMyBookingsOpen] = useState(false);
-  const [showChristmasPromo, setShowChristmasPromo] = useState<boolean>(
+  const isPublicLanding =
     !initialIsAdmin &&
-      !initialIsScanner &&
-      !initialIsDev &&
-      !initialIsChristmasWall &&
-      !initialTicketCode
+    !initialIsScanner &&
+    !initialIsDev &&
+    !initialIsChristmasWall &&
+    !initialTicketCode;
+
+  const isAlreadyNewYear = Date.now() >= NEW_YEAR_TARGET_MS;
+
+  const [showChristmasPromo, setShowChristmasPromo] = useState<boolean>(
+    isPublicLanding && !isAlreadyNewYear
   );
+  const [showNewYearCelebration, setShowNewYearCelebration] =
+    useState<boolean>(isPublicLanding && isAlreadyNewYear);
+  const showPromoAfterIntroRef = useRef<boolean>(isPublicLanding && isAlreadyNewYear);
+  const hasTriggeredAutoCelebrationRef = useRef<boolean>(
+    isPublicLanding && isAlreadyNewYear
+  );
+
+  const handleCloseNewYearCelebration = useCallback(() => {
+    setShowNewYearCelebration(false);
+    if (showPromoAfterIntroRef.current) {
+      showPromoAfterIntroRef.current = false;
+      setShowChristmasPromo(true);
+    }
+  }, []);
+
+  const handleTriggerNewYearCelebration = useCallback((autoTriggered: boolean) => {
+    if (autoTriggered) {
+      if (hasTriggeredAutoCelebrationRef.current) return;
+      hasTriggeredAutoCelebrationRef.current = true;
+    } else {
+      showPromoAfterIntroRef.current = false;
+    }
+    setShowChristmasPromo(false);
+    setShowNewYearCelebration(true);
+  }, []);
 
   // Real-time subscription to global Developer SiteConfig
   useEffect(() => {
@@ -225,6 +257,8 @@ export default function App() {
   };
 
   const handleOpenChristmasWall = () => {
+    showPromoAfterIntroRef.current = false;
+    setShowNewYearCelebration(false);
     setShowChristmasPromo(false);
     setActiveBookingEvent(null);
     setIsLookupOpen(false);
@@ -404,6 +438,13 @@ export default function App() {
             />
 
             <div className="flex-1 flex flex-col">
+              <div className="bg-[#EFECE6] pt-2">
+                <NewYearCountdownBanner
+                  lang={lang}
+                  onTriggerCelebration={handleTriggerNewYearCelebration}
+                />
+              </div>
+
               <HeroBanner
                 onBookNow={() => {
                   if (isBookingAllowed) setActiveBookingEvent(mainEvent);
@@ -436,10 +477,16 @@ export default function App() {
             <Footer lang={lang} siteConfig={siteConfig} />
 
             <ChristmasPromoModal
-              isOpen={showChristmasPromo}
+              isOpen={showChristmasPromo && !showNewYearCelebration}
               lang={lang}
               onSkip={() => setShowChristmasPromo(false)}
               onGoToTree={handleOpenChristmasWall}
+            />
+
+            <NewYearCelebrationOverlay
+              isOpen={showNewYearCelebration}
+              lang={lang}
+              onClose={handleCloseNewYearCelebration}
             />
           </>
         )}
